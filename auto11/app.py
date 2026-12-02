@@ -1,0 +1,292 @@
+"""Auto11 GUI built with CustomTkinter."""
+
+from __future__ import annotations
+
+import os
+import queue
+import threading
+import traceback
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+
+from . import iso_downloader, usb_flasher, winapi
+from .unattend import UnattendOptions, build_unattend_xml
+
+ctk.set_appearance_mode("system")
+ctk.set_default_color_theme("blue")
+
+APP_TITLE = "Auto11 — clean Windows 11 USB"
+WINDOW_SIZE = "720x620"
+
+
+class Auto11App(ctk.CTk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title(APP_TITLE)
+        self.geometry(WINDOW_SIZE)
+        self.minsize(680, 560)
+
+        self._events: queue.Queue = queue.Queue()
+        self._busy = False
+        self._iso_path: str | None = None
+        self._languages: list[iso_downloader.Sku] = []
+
+        self._build_iso_section()
+        self._build_usb_section()
+        self._build_options_section()
+        self._build_status_section()
+        self.after(100, self._poll_events)
+        self.refresh_drives()
+
+    def _section(self, **kwargs) -> ctk.CTkFrame:
+        frame = ctk.CTkFrame(self, corner_radius=8)
+        frame.pack(fill="x", padx=16, pady=(10, 0), **kwargs)
+        return frame
+
+    def _build_iso_section(self) -> None:
+        frame = self._section()
+        ctk.CTkLabel(frame, text="Windows ISO", font=ctk.CTkFont(size=15, weight="bold")).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+
+        row = ctk.CTkFrame(frame, fg_color="transparent")
+        row.pack(fill="x", padx=12)
+        self._language_combo = ctk.CTkComboBox(row, width=220, state="readonly", values=["(fetch languages first)"])
+        self._language_combo.pack(side="left", padx=(0, 8))
+        ctk.CTkButton(row, text="Fetch latest", width=110, command=self._fetch_languages).pack(side="left")
+        ctk.CTkButton(row, text="Use ISO file...", width=130, command=self._pick_iso).pack(side="right")
+
+        self._iso_label = ctk.CTkLabel(
+            frame, text="No ISO selected — 'Fetch latest' downloads it during flashing.",
+            anchor="w", justify="left",
+        )
+        self._iso_label.pack(fill="x", padx=12, pady=(6, 10))
+
+    def _build_usb_section(self) -> None:
+        frame = self._section()
+        ctk.CTkLabel(frame, text="USB stick (everything on it will be erased)", font=ctk.CTkFont(size=15, weight="bold")).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+        row = ctk.CTkFrame(frame, fg_color="transparent")
+        row.pack(fill="x", padx=12, pady=(0, 10))
+        self._drive_combo = ctk.CTkComboBox(row, state="readonly")
+        self._drive_combo.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ctk.CTkButton(row, text="Refresh", width=90, command=self.refresh_drives).pack(side="right")
+
+    def _build_options_section(self) -> None:
+        frame = self._section()
+        ctk.CTkLabel(frame, text="Install options", font=ctk.CTkFont(size=15, weight="bold")).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+
+        self._bypass_checks = ctk.CTkSwitch(
+            frame, text="Bypass TPM / Secure Boot / RAM checks", onvalue=True, offvalue=False
+        )
+        self._bypass_checks.select()
+        self._bypass_checks.pack(anchor="w", padx=12, pady=2)
+
+        self._skip_privacy = ctk.CTkSwitch(
+            frame, text="Decline optional data sharing during OOBE", onvalue=True, offvalue=False
+        )
+        self._skip_privacy.select()
+        self._skip_privacy.pack(anchor="w", padx=12, pady=2)
+
+        creds = ctk.CTkFrame(frame, fg_color="transparent")
+        creds.pack(fill="x", padx=12, pady=(4, 2))
+        ctk.CTkLabel(creds, text="Local account:", width=110, anchor="w").grid(row=0, column=0)
+        self._username = ctk.CTkEntry(creds, placeholder_text="username", width=150)
+        self._username.grid(row=0, column=1, padx=(0, 12))
+        ctk.CTkLabel(creds, text="Password:", width=70, anchor="e").grid(row=0, column=2)
+        self._password = ctk.CTkEntry(creds, placeholder_text="(optional)", width=150, show="\u2022")
+        self._password.grid(row=0, column=3)
+
+        key_row = ctk.CTkFrame(frame, fg_color="transparent")
+        key_row.pack(fill="x", padx=12, pady=(2, 10))
+        ctk.CTkLabel(key_row, text="Product key:", width=110, anchor="w").grid(row=0, column=0)
+        self._product_key = ctk.CTkEntry(key_row, width=300, placeholder_text="generic Pro key used by default")
+        self._product_key.grid(row=0, column=1)
+
+    def _build_status_section(self) -> None:
+        frame = ctk.CTkFrame(self, corner_radius=8)
+        frame.pack(fill="both", expand=True, padx=16, pady=(10, 0))
+
+        self._progress = ctk.CTkProgressBar(frame)
+        self._progress.pack(fill="x", padx=12, pady=(10, 4))
+        self._progress.set(0)
+
+        self._status = ctk.CTkLabel(frame, text="Ready.", anchor="w")
+        self._status.pack(fill="x", padx=12)
+
+        self._log = ctk.CTkTextbox(frame, height=180, state="disabled")
+        self._log.pack(fill="both", expand=True, padx=12, pady=(6, 10))
+
+        self._flash_button = ctk.CTkButton(
+            self, text="Flash USB stick", height=44, font=ctk.CTkFont(size=16, weight="bold"),
+            command=self._start_flash,
+        )
+        self._flash_button.pack(fill="x", padx=16, pady=(10, 16))
+
+    def _log_line(self, message: str) -> None:
+        self._events.put(("log", message))
+
+    def _set_status(self, message: str) -> None:
+        self._events.put(("status", message))
+
+    def _poll_events(self) -> None:
+        try:
+            while True:
+                kind, payload = self._events.get_nowait()
+                if kind == "log":
+                    self._log.configure(state="normal")
+                    self._log.insert("end", payload + "\n")
+                    self._log.see("end")
+                    self._log.configure(state="disabled")
+                elif kind == "status":
+                    self._status.configure(text=payload)
+                elif kind == "progress":
+                    done, total = payload
+                    self._progress.set(1.0 if not total else done / total)
+                elif kind == "languages":
+                    self._languages_done(payload)
+                elif kind == "done":
+                    self._busy = False
+                    self._flash_button.configure(state="normal")
+                    self._progress.set(1.0)
+                    messagebox.showinfo(APP_TITLE, "USB stick is ready!")
+                elif kind == "error":
+                    self._busy = False
+                    self._flash_button.configure(state="normal")
+                    self._progress.set(0)
+                    self._set_status(f"Error: {payload}")
+                    messagebox.showerror(APP_TITLE, payload)
+        except queue.Empty:
+            pass
+        self.after(100, self._poll_events)
+
+    def refresh_drives(self) -> None:
+        try:
+            drives = winapi.list_removable_drives()
+        except winapi.WindowsOnlyError:
+            drives = []
+        self._drives = drives
+        values = [winapi.describe_drive(drive) for drive in drives]
+        self._drive_combo.configure(values=values or ["No removable drives found"])
+        if values:
+            self._drive_combo.set(values[0])
+        else:
+            self._drive_combo.set("No removable drives found")
+
+    def _pick_iso(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Select a Windows ISO",
+            filetypes=[("ISO images", "*.iso"), ("All files", "*.*")],
+        )
+        if path:
+            self._iso_path = path
+            self._iso_label.configure(text=f"Using ISO: {path}")
+
+    def _fetch_languages(self) -> None:
+        if self._busy:
+            return
+        self._set_status("Querying Microsoft for the latest release...")
+        threading.Thread(target=self._fetch_languages_worker, daemon=True).start()
+
+    def _fetch_languages_worker(self) -> None:
+        try:
+            client = iso_downloader.IsoClient()
+            _, languages = client.fetch_languages()
+            self._events.put(("languages", languages))
+            self._set_status("Languages fetched. Latest release found.")
+        except Exception as exc:
+            self._events.put(("error", str(exc)))
+
+    def _languages_done(self, languages: list[iso_downloader.Sku]) -> None:
+        self._languages = languages
+        names = [sku.localized_language for sku in languages]
+        self._language_combo.configure(values=names)
+        self._language_combo.set(names[0])
+
+    def _selected_drive(self) -> winapi.UsbDrive | None:
+        index = self._drives and self._drive_combo.current()
+        if index is None or index is False or index < 0 or index >= len(self._drives):
+            return None
+        return self._drives[index]
+
+    def _start_flash(self) -> None:
+        if self._busy:
+            return
+        drive = self._selected_drive()
+        if drive is None:
+            messagebox.showwarning(APP_TITLE, "Insert a USB stick and press Refresh.")
+            return
+        if not self._iso_path:
+            self._iso_path = os.path.join(os.path.expanduser("~"), "Downloads", "Win11_auto11.iso")
+            self._iso_label.configure(text=f"ISO will be downloaded to: {self._iso_path}")
+
+        if not messagebox.askyesno(
+            APP_TITLE,
+            f"This will ERASE everything on {winapi.describe_drive(drive)} and write a "
+            "Windows 11 installer to it.\n\nContinue?",
+        ):
+            return
+
+        options = UnattendOptions(
+            username=(self._username.get().strip() or "user"),
+            password=self._password.get(),
+            display_name=self._username.get().strip().title() or "User",
+            bypass_hardware_checks=bool(self._bypass_checks.get()),
+            skip_privacy_questions=bool(self._skip_privacy.get()),
+            product_key=self._product_key.get().strip(),
+        )
+
+        self._busy = True
+        self._flash_button.configure(state="disabled")
+        self._progress.set(0)
+        self._set_status("Working...")
+        threading.Thread(
+            target=self._flash_worker,
+            args=(drive, options),
+            daemon=True,
+        ).start()
+
+    def _flash_worker(self, drive: winapi.UsbDrive, options: UnattendOptions) -> None:
+        flash_options = usb_flasher.FlashOptions(
+            drive_letter=drive.letter,
+            iso_path=self._iso_path,
+            unattend_xml=build_unattend_xml(options),
+        )
+        try:
+            if not os.path.isfile(flash_options.iso_path):
+                self._download_iso(flash_options.iso_path)
+            usb_flasher.flash(
+                flash_options,
+                log=self._log_line,
+                progress=lambda done, total: self._events.put(("progress", (done, total))),
+            )
+            self._events.put(("done", None))
+        except Exception as exc:
+            traceback.print_exc()
+            self._events.put(("error", f"{type(exc).__name__}: {exc}"))
+
+    def _download_iso(self, destination: str) -> None:
+        client = iso_downloader.IsoClient()
+        self._set_status("Resolving latest Windows 11 ISO...")
+        url = client.get_latest_iso_url()
+        self._log_line(f"Download URL: {url}")
+        self._set_status("Downloading ISO (this can take a while)...")
+
+        def progress(done: float, total: float) -> None:
+            self._events.put(("progress", (done, total)))
+            if total:
+                self._set_status(f"Downloading ISO... {done / GB:.1f} / {total / GB:.1f} GB")
+
+        client.download(url, destination, progress=progress)
+
+
+GB = 1024**3
+
+
+def run() -> None:
+    app = Auto11App()
+    app.mainloop()
