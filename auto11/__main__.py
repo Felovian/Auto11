@@ -1,4 +1,4 @@
-"""Auto11 entry point: elevate to admin if needed, then start the GUI."""
+"""Auto11 entry point: elevate if needed, then start the GUI."""
 
 from __future__ import annotations
 
@@ -7,15 +7,19 @@ import sys
 
 
 def main() -> None:
-    if os.name != "nt":
-        print("Auto11 only runs on Windows (the flashing step needs it).")
+    if os.name == "nt":
+        from . import winapi
+
+        if not winapi.is_admin():
+            winapi.request_elevation()
+            raise SystemExit(0)
+    elif os.name == "posix":
+        from . import flash_linux
+
+        flash_linux.ensure_root()
+    else:
+        print("Auto11 only runs on Windows and Linux.")
         raise SystemExit(1)
-
-    from . import winapi
-
-    if not winapi.is_admin():
-        winapi.request_elevation()
-        raise SystemExit(0)
 
     from .app import run
 

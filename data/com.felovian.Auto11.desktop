@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Auto11
+GenericName=Windows USB Flasher
+Comment=Flash a clean, unattended Windows 11 installer to a USB stick
+Exec=auto11
+Icon=com.felovian.Auto11
+Categories=System;Utility;
+Keywords=windows;usb;iso;installer;
+Terminal=false
+StartupWMClass=Auto11

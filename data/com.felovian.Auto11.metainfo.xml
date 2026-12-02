@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.felovian.Auto11</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Auto11</name>
+  <summary>Flash a clean, unattended Windows 11 USB stick</summary>
+  <description>
+    <p>
+      Auto11 downloads the latest official Windows 11 ISO straight from
+      Microsoft's servers, flashes it to a USB stick, and injects an
+      autounattend.xml answer file so the installer runs unattended and clean:
+      local account instead of a Microsoft account, no TPM/Secure Boot/RAM
+      hardware checks, hidden EULA and OEM screens, and privacy questions
+      declined during OOBE.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.felovian.Auto11.desktop</launchable>
+  <url type="homepage">https://github.com/Felovian/Auto11</url>
+  <url type="bugtracker">https://github.com/Felovian/Auto11/issues</url>
+  <developer_name>Felovian</developer_name>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-02-17">
+      <description>
+        <p>Initial release: Windows and Linux flashing, Flatpak support.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "auto11"
+version = "0.1.0"
+description = "Clean Windows 11 USB flasher"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+  "customtkinter>=5.2.2",
+  "requests>=2.31.0",
+]
+
+[project.gui-scripts]
+auto11 = "auto11.__main__:main"
+
+[tool.setuptools]
+packages = ["auto11"]

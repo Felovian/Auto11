@@ -5,10 +5,10 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from dataclasses import dataclass
+
+from .flash import UsbDrive
 
 DRIVE_REMOVABLE = 2
-GB = 1024**3
 
 
 class WindowsOnlyError(RuntimeError):
@@ -19,13 +19,6 @@ def _windll():
     if os.name != "nt":
         raise WindowsOnlyError("This operation requires Windows")
     return ctypes.windll
-
-
-@dataclass
-class UsbDrive:
-    letter: str
-    label: str
-    total_bytes: int
 
 
 def is_admin() -> bool:
@@ -77,13 +70,9 @@ def list_removable_drives() -> list[UsbDrive]:
 
         drives.append(
             UsbDrive(
-                letter=letter,
+                name=letter,
                 label=name_buffer.value or "NO LABEL",
                 total_bytes=total.value,
             )
         )
     return drives
-
-
-def describe_drive(drive: UsbDrive) -> str:
-    return f"{drive.letter}: [{drive.label}] {drive.total_bytes / GB:.1f} GB"

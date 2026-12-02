@@ -1,0 +1,26 @@
+app-id: com.felovian.Auto11
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: auto11
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=all
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: auto11
+    buildsystem: simple
+    build-commands:
+      - pip3 install --prefix=/app --no-deps .
+      - pip3 install --prefix=/app customtkinter requests
+      - install -Dm644 data/com.felovian.Auto11.desktop -t /app/share/applications/
+      - install -Dm644 data/com.felovian.Auto11.metainfo.xml -t /app/share/metainfo/
+      - install -Dm644 data/com.felovian.Auto11.svg /app/share/icons/hicolor/scalable/apps/com.felovian.Auto11.svg
+    sources:
+      - type: dir
+        path: .

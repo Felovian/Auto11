@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import iso_downloader, usb_flasher, winapi
+from . import flash, flatpak_support, iso_downloader
 from .unattend import UnattendOptions, build_unattend_xml
 
 ctk.set_appearance_mode("system")
@@ -166,11 +166,11 @@ class Auto11App(ctk.CTk):
 
     def refresh_drives(self) -> None:
         try:
-            drives = winapi.list_removable_drives()
-        except winapi.WindowsOnlyError:
+            drives = flash.list_drives()
+        except flash.PlatformError:
             drives = []
         self._drives = drives
-        values = [winapi.describe_drive(drive) for drive in drives]
+        values = [flash.describe_drive(drive) for drive in drives]
         self._drive_combo.configure(values=values or ["No removable drives found"])
         if values:
             self._drive_combo.set(values[0])
@@ -207,7 +207,7 @@ class Auto11App(ctk.CTk):
         self._language_combo.configure(values=names)
         self._language_combo.set(names[0])
 
-    def _selected_drive(self) -> winapi.UsbDrive | None:
+    def _selected_drive(self) -> flash.UsbDrive | None:
         index = self._drives and self._drive_combo.current()
         if index is None or index is False or index < 0 or index >= len(self._drives):
             return None
@@ -226,7 +226,7 @@ class Auto11App(ctk.CTk):
 
         if not messagebox.askyesno(
             APP_TITLE,
-            f"This will ERASE everything on {winapi.describe_drive(drive)} and write a "
+            f"This will ERASE everything on {flash.describe_drive(drive)} and write a "
             "Windows 11 installer to it.\n\nContinue?",
         ):
             return
@@ -250,20 +250,23 @@ class Auto11App(ctk.CTk):
             daemon=True,
         ).start()
 
-    def _flash_worker(self, drive: winapi.UsbDrive, options: UnattendOptions) -> None:
-        flash_options = usb_flasher.FlashOptions(
-            drive_letter=drive.letter,
+    def _flash_worker(self, drive: flash.UsbDrive, options: UnattendOptions) -> None:
+        flash_options = flash.FlashOptions(
+            drive_name=drive.name,
             iso_path=self._iso_path,
             unattend_xml=build_unattend_xml(options),
         )
         try:
             if not os.path.isfile(flash_options.iso_path):
                 self._download_iso(flash_options.iso_path)
-            usb_flasher.flash(
-                flash_options,
-                log=self._log_line,
-                progress=lambda done, total: self._events.put(("progress", (done, total))),
-            )
+            if flatpak_support.IN_FLATPAK:
+                flatpak_support.run_flash_script(flash_options, log=self._log_line)
+            else:
+                flash.flash(
+                    flash_options,
+                    log=self._log_line,
+                    progress=lambda done, total: self._events.put(("progress", (done, total))),
+                )
             self._events.put(("done", None))
         except Exception as exc:
             traceback.print_exc()

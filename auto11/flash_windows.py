@@ -17,15 +17,13 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
-from dataclasses import dataclass
-from typing import Callable
 
 import requests
 
+from .flash import FlashOptions, LogCallback, ProgressCallback
 from .iso_downloader import USER_AGENT
 
-GB = 1024**3
-FAT32_MAX_VOLUME = 32 * GB
+FAT32_MAX_VOLUME = 32 * 1024**3
 SPLIT_SIZE_MB = 3800
 
 WIMLIB_VERSION = "1.14.4"
@@ -34,21 +32,9 @@ WIMLIB_URL = (
     f"wimlib-windows-x86_64-bin-{WIMLIB_VERSION}.zip"
 )
 
-ROBOCOPY_OK = 7  # exit codes 0-7 mean success; >= 8 is a failure
-
-LogCallback = Callable[[str], None]
-ProgressCallback = Callable[[float, float], None]
-
 
 class FlashError(RuntimeError):
     pass
-
-
-@dataclass
-class FlashOptions:
-    drive_letter: str
-    iso_path: str
-    unattend_xml: str
 
 
 def _run(command: str, log: LogCallback) -> subprocess.CompletedProcess:
@@ -189,7 +175,7 @@ def write_unattend(usb_letter: str, unattend_xml: str) -> str:
 
 def flash(options: FlashOptions, log: LogCallback, progress: ProgressCallback) -> None:
     """Run the full flash pipeline. `progress` reports ISO-independent copy progress."""
-    usb_letter = options.drive_letter.rstrip(":").upper()
+    usb_letter = options.drive_name.rstrip(":").upper()
     validate_drive(usb_letter)
 
     log("Formatting USB stick (all data will be erased)...")
