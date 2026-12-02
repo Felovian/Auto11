@@ -217,7 +217,15 @@ class Auto11App(ctk.CTk):
 
     def _start_flash(self) -> None:
         if self._busy:
+            self._set_status("A flash operation is already running.")
             return
+        try:
+            self._begin_flash()
+        except Exception:
+            traceback.print_exc()
+            messagebox.showerror(APP_TITLE, "Could not start the flash:\n\n" + traceback.format_exc())
+
+    def _begin_flash(self) -> None:
         drive = self._selected_drive()
         if drive is None:
             messagebox.showwarning(APP_TITLE, "Insert a USB stick and press Refresh.")
