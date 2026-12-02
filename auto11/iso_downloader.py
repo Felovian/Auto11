@@ -21,15 +21,22 @@ USER_AGENT = (
 
 DOWNLOAD_PAGE = "https://www.microsoft.com/en-us/software-download/windows11"
 ORG_ID = "y6jn8c31"
-INSTANCE_ID = "3540d1d7-3513-4ec3-b52a-a8617733a58c"
+# The ov-df instance id is served by the page's sdsbase clientlib and rotates;
+# resolve_instance_id() scrapes the current one and this constant is the fallback.
+INSTANCE_ID = "560dc9f3-1aa5-4a2f-b63c-9e18f8d0e175"
 PROFILE_ID = "606624d44113"
 QUERY_LOCALE = "en-US"
+PREFERRED_LANGUAGES = ("English International", "English")
 
 SKU_API = "https://www.microsoft.com/software-download-connector/api/getskuinformationbyproductedition"
 LINKS_API = "https://www.microsoft.com/software-download-connector/api/GetProductDownloadLinksBySku"
 
 W_MD5 = re.compile(r"[?&]w=([A-F0-9]+)")
 RTICKS = re.compile(r"rticks=[^0-9]*(\d+)")
+SDSBASE_URL = re.compile(r"(/foxtrot/[^\s\"']*sdsbase[^\s\"']*\.min\.js)")
+INSTANCE_ID_REF = re.compile(
+    r"instanceId=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+)
 
 # Product edition IDs for the Windows 11 Home/Pro/Edu multi-edition ISO,
 # newest release first (kept in sync with Fido's list; older IDs are tried
@@ -77,22 +84,47 @@ def parse_skus(payload: dict) -> list[Sku]:
     return skus
 
 
+# Microsoft's connector API returns a numeric arch type code; older responses
+# used the arch name directly, so unknown values are passed through.
+ARCH_TYPE_NAMES = {0: "x86", 1: "x64", 2: "arm64"}
+
+
 def parse_links(payload: dict) -> list[DownloadOption]:
     links = []
     for option in payload.get("ProductDownloadOptions", []):
+        raw = option.get("DownloadType", "")
+        try:
+            arch = ARCH_TYPE_NAMES.get(int(raw), str(raw))
+        except (TypeError, ValueError):
+            arch = str(raw)
         links.append(
             DownloadOption(
-                arch=str(option.get("DownloadType", "")),
+                arch=arch,
                 url=str(option.get("Uri", "")),
             )
         )
     return links
 
 
-def pick_language(skus: list[Sku], preferred: str = "English International") -> Sku:
-    for sku in skus:
-        if sku.language == preferred:
-            return sku
+def resolve_instance_id(session, page_html: str) -> str:
+    """Scrape the current ov-df instance id from the page's sdsbase clientlib."""
+    match = SDSBASE_URL.search(page_html)
+    if not match:
+        return INSTANCE_ID
+    try:
+        js = session.get("https://www.microsoft.com" + match.group(1), timeout=60).text
+    except requests.RequestException:
+        return INSTANCE_ID
+    id_match = INSTANCE_ID_REF.search(js)
+    return id_match.group(1) if id_match else INSTANCE_ID
+
+
+def pick_language(skus: list[Sku], preferred=PREFERRED_LANGUAGES) -> Sku:
+    names = (preferred,) if isinstance(preferred, str) else tuple(preferred)
+    for name in names:
+        for sku in skus:
+            if sku.language == name:
+                return sku
     if not skus:
         raise IsoError("No languages available for this edition")
     return skus[0]
@@ -117,20 +149,21 @@ class IsoClient:
 
     def fetch_languages(self, edition_id: int | None = None) -> tuple[uuid.UUID, list[Sku]]:
         """Do the handshake and return the session id plus available languages."""
-        self._get(DOWNLOAD_PAGE)
+        page = self._get(DOWNLOAD_PAGE).text
 
         session_id = uuid.uuid4()
         self._get(f"https://vlscppe.microsoft.com/tags?org_id={ORG_ID}&session_id={session_id}")
 
+        instance_id = resolve_instance_id(self._session, page)
         mdt_url = (
             f"https://ov-df.microsoft.com/mdt.js"
-            f"?instanceId={INSTANCE_ID}&pageId=si&session_id={session_id}"
+            f"?instanceId={instance_id}&pageId=si&session_id={session_id}"
         )
         w, rticks = extract_w_rticks(self._get(mdt_url).text)
 
         reply_url = (
             f"https://ov-df.microsoft.com/"
-            f"?session_id={session_id}&CustomerId={INSTANCE_ID}&pageId=si"
+            f"?session_id={session_id}&CustomerId={instance_id}&pageId=si"
             f"&w={w}&mdt={int(time.time() * 1000)}&rticks={rticks}"
         )
         self._get(reply_url)

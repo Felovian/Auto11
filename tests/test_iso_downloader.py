@@ -49,6 +49,18 @@ def test_parse_links():
     ]
 
 
+def test_parse_links_maps_numeric_arch_codes():
+    payload = {
+        "ProductDownloadOptions": [
+            {"DownloadType": 1, "Uri": "https://example.com/win11-x64.iso"},
+            {"DownloadType": 2, "Uri": "https://example.com/win11-arm64.iso"},
+            {"DownloadType": 0, "Uri": "https://example.com/win11-x86.iso"},
+        ]
+    }
+    links = parse_links(payload)
+    assert [link.arch for link in links] == ["x64", "arm64", "x86"]
+
+
 def test_pick_language_prefers_english_international():
     skus = [
         Sku(sku_id=1, language="de-de", localized_language="Deutsch"),
@@ -58,6 +70,33 @@ def test_pick_language_prefers_english_international():
     assert pick_language([skus[0]]).sku_id == 1
     with pytest.raises(iso_downloader.IsoError):
         pick_language([])
+
+
+def test_pick_language_accepts_current_english_name():
+    skus = [
+        Sku(sku_id=1, language="Arabic", localized_language="Arabic"),
+        Sku(sku_id=2, language="English", localized_language="English"),
+        Sku(sku_id=3, language="English (United Kingdom)", localized_language="English (UK)"),
+    ]
+    assert pick_language(skus).sku_id == 2
+
+
+def test_resolve_instance_id_falls_back_to_constant():
+    assert iso_downloader.resolve_instance_id(None, "<html>no scripts here</html>") == iso_downloader.INSTANCE_ID
+
+
+def test_resolve_instance_id_scrapes_sdsbase_clientlib():
+    class FakeSession:
+        def get(self, url, **kwargs):
+            assert url.startswith("https://www.microsoft.com/foxtrot/")
+
+            class Resp:
+                text = "k.src=\"https://ov-df.microsoft.com/mdt.js?instanceId=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee&pageId=si\""
+
+            return Resp()
+
+    page = '<script src="/foxtrot/etc.clientlibs/sds/sdsbase/site.ACSHASHabc.min.js"></script>'
+    assert iso_downloader.resolve_instance_id(FakeSession(), page) == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 
 def test_get_latest_iso_url_flow():
