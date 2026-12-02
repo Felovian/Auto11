@@ -22,6 +22,8 @@ Auto11 is a small GUI app for **Windows and Linux** that:
    - Hides the EULA, OEM registration and online-account OOBE screens
    - Declines optional data-sharing settings during OOBE
    - Uses a generic installer product key so no key is required to install
+   - Optionally installs an app preset after first login via winget: **Minimal**
+     (nothing), **Gaming**, **Student** or **Creative**
 
 Everything after setup stays stock — Auto11 does **not** remove or modify components in the
 image itself.
@@ -68,6 +70,22 @@ reused on later runs.
 
 The manifest is Flathub-compliant: every dependency is a pinned, sha256-hashed source
 module and the build runs offline.
+
+## Apps after setup
+
+The *Apps after setup* preset writes `FirstLogonCommands` into `autounattend.xml`, so the
+target PC installs your chosen apps automatically the first time you log in:
+
+| Preset | Apps (via winget) |
+| --- | --- |
+| **Minimal** | none — clean, stock Windows 11 |
+| **Gaming** | Steam, Discord, Epic Games Launcher, GOG Galaxy, MSI Afterburner |
+| **Student** | LibreOffice, 7-Zip, VLC, Zoom, SumatraPDF, Obsidian |
+| **Creative** | GIMP, Krita, Inkscape, Blender, Audacity, OBS Studio, DaVinci Resolve |
+
+The target PC needs **internet access at first login** for the winget installs. Each app
+installs independently — a failed or missing package never blocks the setup or the other
+apps, and Windows is fully usable either way.
 
 ## Linux (CachyOS / Arch) without Flatpak
 

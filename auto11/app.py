@@ -11,13 +11,20 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from . import flash, flatpak_support, iso_downloader
-from .unattend import UnattendOptions, build_unattend_xml
+from .unattend import APP_PRESETS, UnattendOptions, build_unattend_xml
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
 APP_TITLE = "Auto11 — clean Windows 11 USB"
-WINDOW_SIZE = "720x650"
+WINDOW_SIZE = "720x700"
+
+PRESET_DESCRIPTIONS = {
+    "Minimal": "No extra apps — clean, stock Windows 11.",
+    "Gaming": "Steam, Discord, Epic Games Launcher, GOG Galaxy, MSI Afterburner",
+    "Student": "LibreOffice, 7-Zip, VLC, Zoom, SumatraPDF, Obsidian",
+    "Creative": "GIMP, Krita, Inkscape, Blender, Audacity, OBS Studio, DaVinci Resolve",
+}
 
 
 class Auto11App(ctk.CTk):
@@ -25,7 +32,7 @@ class Auto11App(ctk.CTk):
         super().__init__()
         self.title(APP_TITLE)
         self.geometry(WINDOW_SIZE)
-        self.minsize(680, 560)
+        self.minsize(680, 640)
 
         self._events: queue.Queue = queue.Queue()
         self._busy = False
@@ -35,6 +42,7 @@ class Auto11App(ctk.CTk):
         self._build_iso_section()
         self._build_usb_section()
         self._build_options_section()
+        self._build_apps_section()
         self._build_status_section()
         self.after(100, self._poll_events)
         self.refresh_drives()
@@ -112,6 +120,29 @@ class Auto11App(ctk.CTk):
         ctk.CTkLabel(key_row, text="Product key:", width=110, anchor="w").grid(row=0, column=0)
         self._product_key = ctk.CTkEntry(key_row, width=300, placeholder_text="generic Pro key used by default")
         self._product_key.grid(row=0, column=1)
+
+    def _build_apps_section(self) -> None:
+        frame = self._section()
+        ctk.CTkLabel(frame, text="Apps after setup", font=ctk.CTkFont(size=15, weight="bold")).pack(
+            anchor="w", padx=12, pady=(10, 4)
+        )
+
+        row = ctk.CTkFrame(frame, fg_color="transparent")
+        row.pack(fill="x", padx=12, pady=(0, 2))
+        ctk.CTkLabel(row, text="Preset:", width=110, anchor="w").pack(side="left")
+        self._app_preset = ctk.CTkOptionMenu(
+            row, values=list(APP_PRESETS), command=self._on_preset_change, width=160
+        )
+        self._app_preset.set("Minimal")
+        self._app_preset.pack(side="left", padx=(0, 8))
+
+        self._apps_label = ctk.CTkLabel(
+            frame, text=PRESET_DESCRIPTIONS["Minimal"], anchor="w", justify="left", wraplength=620
+        )
+        self._apps_label.pack(fill="x", padx=12, pady=(0, 10))
+
+    def _on_preset_change(self, preset: str) -> None:
+        self._apps_label.configure(text=PRESET_DESCRIPTIONS.get(preset, ""))
 
     def _build_status_section(self) -> None:
         # Reserve the flash button at the bottom edge first so it stays
@@ -257,6 +288,7 @@ class Auto11App(ctk.CTk):
             bypass_hardware_checks=bool(self._bypass_checks.get()),
             skip_privacy_questions=bool(self._skip_privacy.get()),
             product_key=self._product_key.get().strip(),
+            winget_apps=APP_PRESETS.get(self._app_preset.get(), ()),
         )
 
         self._busy = True

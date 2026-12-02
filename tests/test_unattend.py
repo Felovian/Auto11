@@ -1,6 +1,14 @@
 import xml.etree.ElementTree as ET
 
-from auto11.unattend import GENERIC_PRO_KEY, UnattendOptions, build_unattend_xml
+import pytest
+
+from auto11.unattend import (
+    APP_PRESETS,
+    GENERIC_PRO_KEY,
+    WINGET_ID,
+    UnattendOptions,
+    build_unattend_xml,
+)
 
 NS = {"u": "urn:schemas-microsoft-com:unattend"}
 
@@ -70,3 +78,40 @@ def test_special_chars_escaped():
     account = root.find(".//u:LocalAccount", NS)
     assert account.findtext("u:Name", namespaces=NS) == "a<b>&c"
     assert account.findtext(".//u:Value", namespaces=NS) == 'p"w'
+
+
+def test_winget_apps_become_first_logon_commands_in_oobe_component():
+    apps = ("Valve.Steam", "7zip.7zip")
+    root = ET.fromstring(build(winget_apps=apps))
+    shell_setup = root.find(
+        ".//u:settings[@pass='oobeSystem']/u:component[@name='Microsoft-Windows-Shell-Setup']",
+        NS,
+    )
+    assert shell_setup is not None
+    block = shell_setup.find("u:FirstLogonCommands", NS)
+    assert block is not None
+    commands = block.findall("u:SynchronousCommand", NS)
+    assert [c.findtext("u:Order", namespaces=NS) for c in commands] == ["1", "2"]
+    assert (
+        commands[0].findtext("u:CommandLine", namespaces=NS)
+        == "winget install --id Valve.Steam --exact --silent --accept-package-agreements "
+        "--accept-source-agreements --disable-interactivity"
+    )
+    assert commands[1].findtext("u:Description", namespaces=NS) == "Install 7zip"
+
+
+def test_no_apps_means_no_first_logon_commands():
+    root = ET.fromstring(build())
+    assert root.find(".//u:FirstLogonCommands", NS) is None
+    assert ET.fromstring(build(winget_apps=())).find(".//u:FirstLogonCommands", NS) is None
+
+
+def test_invalid_winget_app_id_raises():
+    with pytest.raises(ValueError):
+        build(winget_apps=("bad id; rm -rf",))
+
+
+def test_all_preset_app_ids_are_valid_winget_ids():
+    for apps in APP_PRESETS.values():
+        for app_id in apps:
+            assert WINGET_ID.match(app_id), app_id
