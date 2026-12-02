@@ -93,7 +93,7 @@ tar -C "$ISO_MNT" \\
     --exclude='./sources/install.wim' \\
     --exclude='./sources/install.esd' \\
     --exclude='./autounattend.xml' \\
-    -cf - . | tar -C "$USB_MNT" -xf -
+    -cf - . | tar -C "$USB_MNT" --no-same-owner -xf -
 
 WIM=""
 if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM="$ISO_MNT/sources/install.wim"; fi
