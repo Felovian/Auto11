@@ -210,10 +210,13 @@ class Auto11App(ctk.CTk):
         self._language_combo.set(names[0])
 
     def _selected_drive(self) -> flash.UsbDrive | None:
-        index = self._drives and self._drive_combo.current()
-        if index is None or index is False or index < 0 or index >= len(self._drives):
+        if not self._drives:
             return None
-        return self._drives[index]
+        selected = self._drive_combo.get()
+        for drive in self._drives:
+            if flash.describe_drive(drive) == selected:
+                return drive
+        return None
 
     def _start_flash(self) -> None:
         if self._busy:
