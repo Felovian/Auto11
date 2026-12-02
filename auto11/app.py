@@ -17,7 +17,7 @@ ctk.set_appearance_mode("system")
 ctk.set_default_color_theme("blue")
 
 APP_TITLE = "Auto11 — clean Windows 11 USB"
-WINDOW_SIZE = "720x620"
+WINDOW_SIZE = "720x650"
 
 
 class Auto11App(ctk.CTk):
@@ -108,6 +108,14 @@ class Auto11App(ctk.CTk):
         self._product_key.grid(row=0, column=1)
 
     def _build_status_section(self) -> None:
+        # Reserve the flash button at the bottom edge first so it stays
+        # visible when the language row grows the window content.
+        self._flash_button = ctk.CTkButton(
+            self, text="Flash USB stick", height=44, font=ctk.CTkFont(size=16, weight="bold"),
+            command=self._start_flash,
+        )
+        self._flash_button.pack(side="bottom", fill="x", padx=16, pady=(10, 16))
+
         frame = ctk.CTkFrame(self, corner_radius=8)
         frame.pack(fill="both", expand=True, padx=16, pady=(10, 0))
 
@@ -118,14 +126,8 @@ class Auto11App(ctk.CTk):
         self._status = ctk.CTkLabel(frame, text="Ready.", anchor="w")
         self._status.pack(fill="x", padx=12)
 
-        self._log = ctk.CTkTextbox(frame, height=180, state="disabled")
+        self._log = ctk.CTkTextbox(frame, height=140, state="disabled")
         self._log.pack(fill="both", expand=True, padx=12, pady=(6, 10))
-
-        self._flash_button = ctk.CTkButton(
-            self, text="Flash USB stick", height=44, font=ctk.CTkFont(size=16, weight="bold"),
-            command=self._start_flash,
-        )
-        self._flash_button.pack(fill="x", padx=16, pady=(10, 16))
 
     def _log_line(self, message: str) -> None:
         self._events.put(("log", message))
