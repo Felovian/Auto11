@@ -6,3 +6,5 @@ build/
 .venv/
 venv/
 .pytest_cache/
+build-dir/
+.flatpak-builder/

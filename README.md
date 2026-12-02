@@ -60,12 +60,40 @@ sudo pacman -S --needed wimlib dosfstools parted util-linux
 
 Permissions the app asks for and why:
 
+- `--share=network` — resolve the ISO link and download from Microsoft
 - `--device=all` — see USB block devices (`lsblk` device listing)
 - `--filesystem=home` — read/write the ISO and cache the generated flash script
+- `--socket=x11` — the Tk 9 GUI has no native Wayland support and renders via XWayland
 - `--talk-name=org.freedesktop.Flatpak` — `flatpak-spawn --host` for the privileged flash step
 
 For a Flathub submission, the manifest is already compliant: every dependency is a pinned,
 hashed source module and the build runs offline.
+
+## Development
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest tests/
+```
+
+The test suite (22 tests) covers the unattend XML generation, the Microsoft ISO
+flow (against a fake session) and the Linux flash pipeline (including the
+Flatpak host-script generation). Platform-specific code is imported lazily, so
+the whole suite runs on any OS.
+
+Project layout:
+
+```
+main.py                     entry point / elevation bootstrap
+auto11/app.py               CustomTkinter GUI
+auto11/iso_downloader.py    Microsoft download API client (Fido-style handshake)
+auto11/unattend.py          autounattend.xml generation
+auto11/flash.py             shared types + platform dispatch
+auto11/flash_windows.py     Windows flashing (diskpart-free, robocopy + wimlib)
+auto11/flash_linux.py       Linux flashing (lsblk/parted/mkfs.vfat + wimlib)
+auto11/flatpak_support.py   Flatpak sandbox handling (host-side flash script)
+com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
+```
 
 ## Windows
 
