@@ -38,10 +38,14 @@ On Linux the whole stick is supported (no 32 GB limit — `mkfs.vfat` handles la
 Build and install locally:
 
 ```bash
-flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
-flatpak-builder --user --install --force-clean build-dir com.felovian.Auto11.yml
+flatpak install --user -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
+flatpak-builder --user --install --force-clean --share=network build-dir com.felovian.Auto11.yml
 flatpak run com.felovian.Auto11
 ```
+
+`--share=network` is required because the manifest pip-installs `customtkinter`/`requests`
+at build time. The first build compiles bundled Tcl/Tk 9.0.2 and `_tkinter` (the 26.08
+runtime ships neither) plus the Python deps, so it takes several minutes.
 
 How it works inside the sandbox: the GUI runs unprivileged; when you hit *Flash*, it generates
 a self-contained flash script and runs it **on the host** via

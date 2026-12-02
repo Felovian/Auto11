@@ -1,6 +1,6 @@
 app-id: com.felovian.Auto11
 runtime: org.freedesktop.Platform
-runtime-version: "24.08"
+runtime-version: "26.08"
 sdk: org.freedesktop.Sdk
 command: auto11
 
@@ -13,6 +13,61 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
 
 modules:
+  # The 26.08 runtime ships no Tcl/Tk, so bundle it for tkinter.
+  - name: tcl9.0
+    buildsystem: autotools
+    subdir: unix
+    config-opts:
+      - --disable-zipfs
+    post-install:
+      - chmod 755 /app/lib/libtcl9.0.so
+    cleanup:
+      - /bin
+      - /include
+      - /lib/pkgconfig
+      - /man
+    sources:
+      - type: archive
+        url: https://downloads.sourceforge.net/tcl/tcl9.0.2-src.tar.gz
+        sha256: e074c6a8d9ba2cddf914ba97b6677a552d7a52a3ca102924389a05ccb249b520
+
+  - name: tk9.0
+    buildsystem: autotools
+    subdir: unix
+    config-opts:
+      - --disable-zipfs
+    post-install:
+      - chmod 755 /app/lib/libtcl9tk9.0.so
+    cleanup:
+      - /bin
+      - /include
+      - /lib/pkgconfig
+      - /man
+    sources:
+      - type: archive
+        url: https://downloads.sourceforge.net/tcl/tk9.0.2-src.tar.gz
+        sha256: 76fb852b2f167592fe8b41aa6549ce4e486dbf3b259a269646600e3894517c76
+
+  # The runtime's Python has no tkinter. Build _tkinter and Lib/tkinter from
+  # the CPython release matching the runtime Python (3.14.7 in 26.08) against
+  # the bundled Tcl/Tk. Bump this source whenever the runtime Python changes.
+  - name: tkinter
+    buildsystem: simple
+    build-commands:
+      - >-
+        gcc -shared -fPIC -O2 -DPy_BUILD_CORE_MODULE
+        -I/usr/include/python3.14 -I/usr/include/python3.14/internal
+        -IModules -I/app/include
+        Modules/_tkinter.c
+        -o "_tkinter$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
+        -L/app/lib -ltcl9tk9.0 -ltcl9.0 -Wl,-rpath,/app/lib
+      - install -Dm755 -t /app/lib/python3.14/site-packages _tkinter*.so
+      - cp -a Lib/tkinter /app/lib/python3.14/site-packages/
+    sources:
+      - type: archive
+        url: https://www.python.org/ftp/python/3.14.7/Python-3.14.7.tar.xz
+        sha256: 3b48dac8fb59f62eaa67ac83c1eb12bda1b7a08406dd286e252c11a66be27f81
+
   - name: auto11
     buildsystem: simple
     build-commands:
