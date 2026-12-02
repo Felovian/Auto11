@@ -4,9 +4,10 @@ runtime-version: "26.08"
 sdk: org.freedesktop.Sdk
 command: auto11
 
+# Tk (tkinter) has no native Wayland support; it needs the X11/XWayland socket.
 finish-args:
   - --share=ipc
-  - --socket=fallback-x11
+  - --socket=x11
   - --socket=wayland
   - --device=all
   - --filesystem=home
