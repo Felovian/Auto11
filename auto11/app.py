@@ -44,11 +44,17 @@ class Auto11App(ctk.CTk):
         frame.pack(fill="x", padx=16, pady=(10, 0), **kwargs)
         return frame
 
+    def _toggle_appearance(self) -> None:
+        ctk.set_appearance_mode("dark" if self._dark_mode.get() else "light")
+
     def _build_iso_section(self) -> None:
         frame = self._section()
-        ctk.CTkLabel(frame, text="Windows ISO", font=ctk.CTkFont(size=15, weight="bold")).pack(
-            anchor="w", padx=12, pady=(10, 4)
-        )
+        header = ctk.CTkFrame(frame, fg_color="transparent")
+        header.pack(fill="x", padx=12, pady=(10, 4))
+        ctk.CTkLabel(header, text="Windows ISO", font=ctk.CTkFont(size=15, weight="bold")).pack(side="left")
+        self._dark_mode = ctk.CTkSwitch(header, text="Dark mode", command=self._toggle_appearance)
+        self._dark_mode.select()
+        self._dark_mode.pack(side="right")
 
         row = ctk.CTkFrame(frame, fg_color="transparent")
         row.pack(fill="x", padx=12)
