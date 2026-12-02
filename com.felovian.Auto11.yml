@@ -7,6 +7,7 @@ command: auto11
 # Tk (tkinter) has no native Wayland support; it needs the X11/XWayland socket.
 finish-args:
   - --share=ipc
+  - --share=network
   - --socket=x11
   - --socket=wayland
   - --device=all
