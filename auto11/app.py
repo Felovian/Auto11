@@ -54,10 +54,7 @@ class Auto11App(ctk.CTk):
         return frame
 
     def _toggle_appearance(self) -> None:
-        mode = "dark" if self._dark_mode.get() else "light"
-        ctk.set_appearance_mode(mode)
-        if hasattr(self, "_logo_label"):
-            self._logo_label.configure(image=self._logo_images[mode])
+        ctk.set_appearance_mode("dark" if self._dark_mode.get() else "light")
 
     def _easter_egg(self, _event=None) -> None:
         messagebox.showinfo(
@@ -177,13 +174,10 @@ class Auto11App(ctk.CTk):
         self._log = ctk.CTkTextbox(frame, height=140, state="disabled")
         self._log.pack(fill="both", expand=True, padx=12, pady=(6, 10))
 
-        self._logo_images = {}
-        for mode in ("dark", "light"):
-            path = os.path.join(ASSETS_DIR, f"vibe_logo_{mode}.png")
-            if os.path.isfile(path):
-                self._logo_images[mode] = PhotoImage(file=path)
-        if self._logo_images:
-            self._logo_label = ctk.CTkLabel(frame, image=self._logo_images["dark"], text="")
+        logo_path = os.path.join(ASSETS_DIR, "vibe_cat.png")
+        if os.path.isfile(logo_path):
+            self._logo_image = PhotoImage(file=logo_path)
+            self._logo_label = ctk.CTkLabel(frame, image=self._logo_image, text="")
             self._logo_label.configure(cursor="hand2")
             self._logo_label.place(relx=1.0, rely=1.0, anchor="se", x=-16, y=-12)
             self._logo_label.bind("<Button-1>", self._easter_egg)
