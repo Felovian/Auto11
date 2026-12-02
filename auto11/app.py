@@ -13,7 +13,7 @@ import customtkinter as ctk
 from . import flash, flatpak_support, iso_downloader
 from .unattend import UnattendOptions, build_unattend_xml
 
-ctk.set_appearance_mode("system")
+ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
 APP_TITLE = "Auto11 — clean Windows 11 USB"
