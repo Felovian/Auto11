@@ -7,6 +7,7 @@ Microsoft's own "software-download-connector" API and does the session handshake
 
 from __future__ import annotations
 
+import os
 import re
 import time
 import uuid
@@ -219,6 +220,7 @@ class IsoClient:
             response.raise_for_status()
             total = int(response.headers.get("Content-Length", 0))
             done = 0
+            os.makedirs(os.path.dirname(os.path.abspath(destination)), exist_ok=True)
             with open(destination, "wb") as handle:
                 for chunk in response.iter_content(chunk_size=1024 * 1024):
                     handle.write(chunk)
