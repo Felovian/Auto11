@@ -75,7 +75,7 @@ modules:
   - name: python-certifi
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps certifi-2026.11.20-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed certifi-2026.11.20-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
@@ -84,7 +84,7 @@ modules:
   - name: python-idna
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps idna-3.20-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed idna-3.20-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl
@@ -93,7 +93,7 @@ modules:
   - name: python-charset-normalizer
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps charset_normalizer-3.5.3-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed charset_normalizer-3.5.3-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl
@@ -102,7 +102,7 @@ modules:
   - name: python-urllib3
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps urllib3-2.8.0-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed urllib3-2.8.0-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl
@@ -111,7 +111,7 @@ modules:
   - name: python-requests
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps requests-2.34.2-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed requests-2.34.2-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
@@ -120,7 +120,7 @@ modules:
   - name: python-darkdetect
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps darkdetect-0.8.0-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed darkdetect-0.8.0-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/f2/f2/728f041460f1b9739b85ee23b45fa5a505962ea11fd85bdbe2a02b021373/darkdetect-0.8.0-py3-none-any.whl
@@ -129,7 +129,7 @@ modules:
   - name: python-packaging
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps packaging-26.4-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed packaging-26.4-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl
@@ -138,7 +138,7 @@ modules:
   - name: python-customtkinter
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps customtkinter-6.0.0-py3-none-any.whl
+      - pip3 install --prefix=/app --no-deps --ignore-installed customtkinter-6.0.0-py3-none-any.whl
     sources:
       - type: file
         url: https://files.pythonhosted.org/packages/b0/63/e2d3387432c5a94dec64031c86b5ba737216de7e7490abb55efd64dec054/customtkinter-6.0.0-py3-none-any.whl
@@ -147,7 +147,7 @@ modules:
   - name: auto11
     buildsystem: simple
     build-commands:
-      - pip3 install --prefix=/app --no-deps --no-build-isolation .
+      - pip3 install --prefix=/app --no-deps --ignore-installed --no-build-isolation .
       - install -Dm644 data/com.felovian.Auto11.desktop -t /app/share/applications/
       - install -Dm644 data/com.felovian.Auto11.metainfo.xml -t /app/share/metainfo/
       - install -Dm644 data/com.felovian.Auto11.svg /app/share/icons/hicolor/scalable/apps/com.felovian.Auto11.svg
