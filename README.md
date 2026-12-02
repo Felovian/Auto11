@@ -73,8 +73,10 @@ module and the build runs offline.
 
 ## Apps after setup
 
-The *Apps after setup* preset writes `FirstLogonCommands` into `autounattend.xml`, so the
-target PC installs your chosen apps automatically the first time you log in:
+Pick a preset in the **Apps after setup** dropdown in the Auto11 window before flashing.
+The preset writes `FirstLogonCommands` into `autounattend.xml`, so the target PC installs
+your chosen apps automatically the first time you log in — nothing is pre-baked into the
+ISO, and the apps come from winget's official package sources:
 
 | Preset | Apps (via winget) |
 | --- | --- |
