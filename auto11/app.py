@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import queue
 import shutil
+import subprocess
 import threading
 import traceback
 from tkinter import PhotoImage, filedialog, messagebox
@@ -210,6 +211,24 @@ class Auto11App(ctk.CTk):
         self._log.see("end")
         self._log.configure(state="disabled")
 
+    def _open_folder(self, path: str) -> None:
+        """Open a folder in the host's file manager."""
+        try:
+            if flatpak_support.IN_FLATPAK:
+                subprocess.Popen(
+                    ["flatpak-spawn", "--host", "xdg-open", path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                subprocess.Popen(
+                    ["xdg-open", path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        except OSError:
+            pass
+
     def _copy_log(self) -> None:
         text = self._log.get("1.0", "end").strip()
         self.clipboard_clear()
@@ -275,6 +294,10 @@ class Auto11App(ctk.CTk):
                         "It is in your Downloads folder "
                         "(~/Downloads/Win11_auto11_modified.iso).",
                     )
+                    if messagebox.askyesno(
+                        APP_TITLE, "Open the Downloads folder now?"
+                    ):
+                        self._open_folder(os.path.dirname(payload))
                 elif kind == "error":
                     self._set_busy(False)
                     self._progress.set(0)
