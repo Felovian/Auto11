@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
+from .windows_apps import split_selection
+
 PRO = "31bf3856ad364e35"
 WCM = "http://schemas.microsoft.com/WMIConfig/2002/State"
 
@@ -120,6 +122,8 @@ class UnattendOptions:
     product_key: str = GENERIC_PRO_KEY
     winget_apps: tuple[str, ...] = ()
     remove_bloat: bool = True
+    # Flat list of built-in ids to remove; None = the full Winhance default.
+    bloat_selection: tuple[str, ...] | None = None
 
 
 BYPASS_COMMANDS = [
@@ -172,7 +176,11 @@ def _ps_list(items: tuple[str, ...], indent: str = "    ") -> str:
     return "\n".join(f"{indent}'{item}'" for item in items)
 
 
-def _bloat_removal_script() -> str:
+def _bloat_removal_script(
+    packages: tuple[str, ...] = BLOAT_PACKAGES,
+    capabilities: tuple[str, ...] = BLOAT_CAPABILITIES,
+    features: tuple[str, ...] = BLOAT_FEATURES,
+) -> str:
     """PowerShell that removes the Winhance-style default bloat list.
 
     Idempotent and non-fatal: every step continues past errors and logs to
@@ -194,7 +202,7 @@ function Write-Log([string]$Message) {{
 Write-Log '=== Auto11 bloat removal (Winhance-style default list) ==='
 
 $packages = @(
-{_ps_list(BLOAT_PACKAGES)}
+{_ps_list(packages)}
 )
 
 Write-Log 'Removing provisioned packages...'
@@ -215,7 +223,7 @@ Get-AppxPackage -AllUsers |
     }}
 
 $capabilities = @(
-{_ps_list(BLOAT_CAPABILITIES)}
+{_ps_list(capabilities)}
 )
 
 Write-Log 'Removing legacy capabilities...'
@@ -230,7 +238,7 @@ foreach ($capability in $capabilities) {{
 }}
 
 $features = @(
-{_ps_list(BLOAT_FEATURES)}
+{_ps_list(features)}
 )
 
 Write-Log 'Disabling optional features...'
@@ -339,9 +347,12 @@ def build_unattend_xml(options: UnattendOptions) -> str:
         options.winget_apps, rerun_bloat=options.remove_bloat
     )
     specialize_block = _specialize_block() if options.remove_bloat else ""
-    extensions_block = (
-        _extensions_block(_bloat_removal_script()) if options.remove_bloat else ""
-    )
+    extensions_block = ""
+    if options.remove_bloat:
+        packages, capabilities, features = split_selection(options.bloat_selection)
+        extensions_block = _extensions_block(
+            _bloat_removal_script(packages, capabilities, features)
+        )
     extensions_block = f"\n{extensions_block}" if extensions_block else ""
     protect = "3" if options.skip_privacy_questions else "1"
     username = escape(options.username)

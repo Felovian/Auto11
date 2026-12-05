@@ -112,13 +112,18 @@ apps, and Windows is fully usable either way.
 With the **Remove Windows bloat apps** switch on (default), the answer file embeds a
 PowerShell script — carried inside the `autounattend.xml` and extracted during setup, the
 same proven mechanism [UnattendedWinstall](https://github.com/memstechtips/UnattendedWinstall)
-uses — which removes the Winhance-style default bloat list while Windows is finishing
-setup, and runs once more at first logon to catch apps the Store re-installs.
+uses — which removes the selected bloat while Windows is finishing setup, and runs once
+more at first logon to catch apps the Store re-installs.
 
-- Removed: 43 Appx packages (see `BLOAT_PACKAGES` in `auto11/unattend.py`), the WordPad /
-  Quick Assist / Steps Recorder / PowerShell ISE / legacy Paint capabilities, and Recall
-- Kept: Calculator, Notepad, Terminal, Snipping Tool, Edge, winget / App Installer
-- Everything is logged to `C:\ProgramData\Auto11\Logs\BloatRemoval.log`
+By default it removes the full Winhance-style list: 44 Appx packages, the WordPad /
+Quick Assist / Steps Recorder / PowerShell ISE / legacy Paint capabilities, and Recall.
+Click **Choose…** next to the switch to hand-pick exactly which built-in Windows apps,
+legacy capabilities and optional features get removed — the same searchable checkbox
+layout as Winhance's "Windows Apps & Features" section, pre-checked with the defaults.
+Untick the switch entirely to keep Windows stock.
+
+- Kept by default: Calculator, Notepad, Terminal, Snipping Tool, Edge, winget / App Installer
+- Everything the removal does is logged to `C:\ProgramData\Auto11\Logs\BloatRemoval.log`
 - Removed apps can be reinstalled later from
   [Winhance](https://github.com/memstechtips/Winhance)'s Feature Restoration or the Store
   (if you kept it — the Winhance default list removes it)

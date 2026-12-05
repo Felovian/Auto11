@@ -14,6 +14,8 @@ import customtkinter as ctk
 
 from . import flash, flatpak_support, iso_build, iso_downloader
 from .app_catalog import APP_CATALOG, all_apps, describe_selection
+from .windows_apps import DEFAULT_SELECTION, GROUPS
+from .windows_apps import describe_selection as describe_bloat_selection
 from .unattend import APP_PRESETS, UnattendOptions, build_unattend_xml
 
 ctk.set_appearance_mode("dark")
@@ -127,6 +129,18 @@ class Auto11App(ctk.CTk):
         )
         self._remove_bloat.select()
         self._remove_bloat.pack(anchor="w", padx=12, pady=2)
+
+        self._bloat_selection: tuple[str, ...] | None = None
+        bloat_row = ctk.CTkFrame(frame, fg_color="transparent")
+        bloat_row.pack(fill="x", padx=12, pady=(0, 2))
+        self._bloat_label = ctk.CTkLabel(
+            bloat_row, text=describe_bloat_selection(None), anchor="w", wraplength=420
+        )
+        self._bloat_label.pack(side="left", padx=(24, 8), fill="x", expand=True)
+        self._choose_bloat_button = ctk.CTkButton(
+            bloat_row, text="Choose…", width=110, command=self._choose_bloat
+        )
+        self._choose_bloat_button.pack(side="right")
 
         creds = ctk.CTkFrame(frame, fg_color="transparent")
         creds.pack(fill="x", padx=12, pady=(4, 2))
@@ -260,6 +274,98 @@ class Auto11App(ctk.CTk):
             )
             self._app_preset.set(CUSTOM_PRESET)
             self._apps_label.configure(text=describe_selection(self._custom_apps))
+            dialog.destroy()
+
+        ctk.CTkButton(
+            buttons, text="Clear all", width=110, fg_color="gray30",
+            command=lambda: [box.deselect() for box in checks.values()] + [_update_count()],
+        ).pack(side="left")
+        ctk.CTkButton(
+            buttons, text="Cancel", width=110, fg_color="gray30", command=dialog.destroy
+        ).pack(side="right")
+        ctk.CTkButton(buttons, text="Save selection", width=160, command=_save).pack(
+            side="right", padx=8
+        )
+        _update_count()
+
+    def _choose_bloat(self) -> None:
+        """Pick which built-in Windows apps/features get removed (Winhance-style)."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Choose Windows apps to remove")
+        dialog.geometry("600x640")
+        dialog.transient(self)
+
+        current = set(
+            self._bloat_selection
+            if self._bloat_selection is not None
+            else DEFAULT_SELECTION
+        )
+        checks: dict[str, ctk.CTkCheckBox] = {}
+
+        top = ctk.CTkFrame(dialog, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(12, 4))
+        count_label = ctk.CTkLabel(top, text="", anchor="w")
+
+        search_var = ctk.StringVar()
+        ctk.CTkEntry(
+            top, placeholder_text="Search apps…", textvariable=search_var, width=280
+        ).pack(side="left")
+        count_label.pack(side="left", padx=12)
+
+        body = ctk.CTkScrollableFrame(dialog, width=560, height=460)
+        body.pack(fill="both", expand=True, padx=12, pady=4)
+        section_frames: list[tuple[str, ctk.CTkFrame]] = []
+
+        for group_name, entries in GROUPS:
+            section = ctk.CTkFrame(body, fg_color="transparent")
+            ctk.CTkLabel(
+                section, text=group_name, font=ctk.CTkFont(size=13, weight="bold")
+            ).pack(anchor="w", pady=(8, 2))
+            for name, removal_id in entries:
+                box = ctk.CTkCheckBox(
+                    section,
+                    text=f"{name}  ({removal_id})",
+                    command=lambda: _update_count(),
+                )
+                if removal_id in current:
+                    box.select()
+                box.pack(anchor="w", padx=(16, 0), pady=1)
+                checks[removal_id] = box
+            section.pack(fill="x")
+            section_frames.append((group_name, section))
+
+        def _update_count() -> None:
+            selected = sum(1 for box in checks.values() if box.get())
+            count_label.configure(text=f"{selected} selected")
+
+        def _apply_filter(*_args) -> None:
+            needle = search_var.get().strip().lower()
+            for group_name, section in section_frames:
+                visible = 0
+                for child in section.winfo_children():
+                    if not isinstance(child, ctk.CTkCheckBox):
+                        continue
+                    match = (
+                        not needle
+                        or needle in child.cget("text").lower()
+                        or needle in group_name.lower()
+                    )
+                    child.pack() if match else child.pack_forget()
+                    visible += 1 if match else 0
+                section.pack(fill="x") if visible else section.pack_forget()
+
+        search_var.trace_add("write", _apply_filter)
+
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(fill="x", padx=12, pady=(4, 12))
+
+        def _save() -> None:
+            self._bloat_selection = tuple(
+                removal_id for removal_id, box in checks.items() if box.get()
+            )
+            self._bloat_label.configure(
+                text=describe_bloat_selection(self._bloat_selection)
+            )
             dialog.destroy()
 
         ctk.CTkButton(
@@ -497,6 +603,7 @@ class Auto11App(ctk.CTk):
             product_key=self._product_key.get().strip(),
             winget_apps=self._effective_apps(),
             remove_bloat=bool(self._remove_bloat.get()),
+            bloat_selection=self._bloat_selection,
         )
 
     def _ensure_iso_path(self) -> str:
