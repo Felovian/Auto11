@@ -34,6 +34,19 @@ PRESET_DESCRIPTIONS = {
 }
 CUSTOM_PRESET = "Custom"
 
+# (Windows locale, keyboard layout identifier) per friendly name — used for
+# the WinPE/setup language, the installed system, and the Shift+F10 prompt.
+LOCALE_PRESETS = {
+    "English (US)": ("en-US", "0409:00000409"),
+    "English (UK)": ("en-GB", "0809:00000809"),
+    "Portuguese (Portugal)": ("pt-PT", "0816:00000816"),
+    "Brazilian (ABNT)": ("pt-BR", "0416:00000416"),
+    "Spanish": ("es-ES", "0c0a:0000040a"),
+    "French": ("fr-FR", "040c:0000040c"),
+    "German": ("de-DE", "0407:00000407"),
+    "Dutch": ("nl-NL", "0413:00000413"),
+}
+
 
 class Auto11App(ctk.CTk):
     def __init__(self) -> None:
@@ -156,6 +169,15 @@ class Auto11App(ctk.CTk):
         ctk.CTkLabel(key_row, text="Product key:", width=110, anchor="w").grid(row=0, column=0)
         self._product_key = ctk.CTkEntry(key_row, width=300, placeholder_text="generic Pro key used by default")
         self._product_key.grid(row=0, column=1)
+
+        kb_row = ctk.CTkFrame(frame, fg_color="transparent")
+        kb_row.pack(fill="x", padx=12, pady=(2, 10))
+        ctk.CTkLabel(kb_row, text="Keyboard:", width=110, anchor="w").grid(row=0, column=0)
+        self._keyboard_preset = ctk.CTkOptionMenu(
+            kb_row, values=list(LOCALE_PRESETS), width=220
+        )
+        self._keyboard_preset.set("English (US)")
+        self._keyboard_preset.grid(row=0, column=1, sticky="w")
 
     def _build_apps_section(self) -> None:
         frame = self._section()
@@ -594,10 +616,15 @@ class Auto11App(ctk.CTk):
         self._iso_button.configure(state=state)
 
     def _unattend_options(self) -> UnattendOptions:
+        locale, keyboard_layout = LOCALE_PRESETS.get(
+            self._keyboard_preset.get(), ("en-US", "0409:00000409")
+        )
         return UnattendOptions(
             username=(self._username.get().strip() or "user"),
             password=self._password.get(),
             display_name=self._username.get().strip().title() or "User",
+            locale=locale,
+            keyboard_layout=keyboard_layout,
             bypass_hardware_checks=bool(self._bypass_checks.get()),
             skip_privacy_questions=bool(self._skip_privacy.get()),
             product_key=self._product_key.get().strip(),
