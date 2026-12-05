@@ -1,0 +1,2 @@
+[gui_scripts]
+auto11 = auto11.__main__:main

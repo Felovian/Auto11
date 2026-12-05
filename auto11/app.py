@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
 import threading
 import traceback
 from tkinter import PhotoImage, filedialog, messagebox
@@ -363,11 +364,32 @@ class Auto11App(ctk.CTk):
         iso_path = self._ensure_iso_path()
         destination = os.path.join(os.path.expanduser("~"), "Downloads", ISO_OUTPUT_NAME)
 
+        # Fail fast with exact numbers before asking for admin rights.
+        needed_text = "~18 GB"
+        if os.path.isfile(iso_path):
+            try:
+                needed = iso_build.required_free_bytes(iso_path)
+                free = shutil.disk_usage(os.path.dirname(destination)).free
+                needed_text = f"~{needed / GB:.0f} GB"
+                if free < needed:
+                    messagebox.showerror(
+                        APP_TITLE,
+                        f"Not enough free space in {os.path.dirname(destination)}:\n\n"
+                        f"Need ~{needed / GB:.0f} GB (a full staging copy plus the resulting "
+                        f"ISO), but only {free / GB:.0f} GB is free.\n\n"
+                        "Free up space on that disk and try again. Deleting the downloaded "
+                        f"source ISO ({iso_path}) does not help — the build needs it as input; "
+                        "remove other large files instead.",
+                    )
+                    return
+            except OSError:
+                pass  # the host script re-checks once the ISO is downloaded
+
         if not messagebox.askyesno(
             APP_TITLE,
             f"This builds {destination}: the latest Windows 11 image with the Auto11 "
             "unattend modifications baked in, bootable in BIOS and UEFI.\n\n"
-            "It needs roughly 18 GB of free disk space and can take several minutes.\n\nContinue?",
+            f"It needs {needed_text} of free disk space and can take several minutes.\n\nContinue?",
         ):
             return
 

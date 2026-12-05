@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Clean Windows 11 USB flasher"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "customtkinter>=5.2.2",
   "requests>=2.31.0",
@@ -18,7 +19,7 @@ dependencies = [
 auto11 = "auto11.__main__:main"
 
 [tool.setuptools]
-packages = ["auto11"]
+packages = ["auto11", "auto11.assets"]
 
 [tool.setuptools.package-data]
 auto11 = ["assets/*.png"]
