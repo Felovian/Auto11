@@ -8,3 +8,5 @@ venv/
 .pytest_cache/
 build-dir/
 .flatpak-builder/
+auto11.egg-info/
+*.egg-info/
