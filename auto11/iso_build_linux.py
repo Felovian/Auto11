@@ -6,7 +6,9 @@ Requires: xorriso, wimlib (Arch/CachyOS: sudo pacman -S xorriso wimlib).
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 import time
 
 from .flash import LogCallback, ProgressCallback
@@ -29,6 +31,8 @@ from .iso_build import (
     xorriso_argv,
 )
 
+PERCENT = re.compile(r"([\d.]+)\s*%")
+
 
 def _check_tools() -> None:
     if shutil.which("xorriso") is None:
@@ -37,8 +41,62 @@ def _check_tools() -> None:
         raise FlashError("wimlib-imagex not found; install it with: sudo pacman -S wimlib")
 
 
+def _run_xorriso_progress(
+    command: list[str],
+    log: LogCallback,
+    progress: ProgressCallback,
+    low: float,
+    high: float,
+) -> None:
+    """Run xorriso, streaming its "NN.NN% done" updates into the progress bar.
+
+    Falls back gracefully: if xorriso never prints percentages the bar simply
+    holds at ``low`` until the command finishes.
+    """
+    log(f"> {' '.join(command)}")
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    assert process.stdout is not None
+    buffer = ""
+
+    def handle(line: str) -> None:
+        match = PERCENT.search(line)
+        if match:
+            try:
+                fraction = min(float(match.group(1)) / 100.0, 1.0)
+            except ValueError:
+                fraction = None
+            if fraction is not None:
+                progress(low + (high - low) * fraction, 1.0)
+                return
+        log(f"  {line}")
+
+    while True:
+        char = process.stdout.read(1)
+        if not char:
+            break
+        if char in "\r\n":
+            line = buffer.strip()
+            buffer = ""
+            if line:
+                handle(line)
+        else:
+            buffer += char
+    if buffer.strip():
+        handle(buffer.strip())
+    process.wait()
+    if process.returncode != 0:
+        raise FlashError(f"Command failed (exit {process.returncode}): {' '.join(command)}")
+
+
 def build(options: IsoBuildOptions, log: LogCallback, progress: ProgressCallback) -> None:
     _check_tools()
+    progress(0.0, 1.0)
 
     destination = os.path.abspath(options.destination)
     destination_dir = os.path.dirname(destination)
@@ -53,15 +111,22 @@ def build(options: IsoBuildOptions, log: LogCallback, progress: ProgressCallback
     try:
         iso_mount = mount_iso(options.iso_path, log)
         log("Copying modified image contents...")
-        copy_iso_contents(iso_mount, staging, log)
+        copy_iso_contents(
+            iso_mount,
+            staging,
+            log,
+            progress=lambda done, total: progress(
+                0.05 + 0.55 * (done / total) if total else 0.05, 1.0
+            ),
+        )
     finally:
         if iso_mount:
             dismount_iso(iso_mount, log)
-    progress(0.45, 1.0)
+    progress(0.62, 1.0)
 
     unattend_path = write_unattend(staging, options.unattend_xml)
     log(f"Wrote {unattend_path}")
-    progress(0.6, 1.0)
+    progress(0.65, 1.0)
 
     bios_image = find_boot_image(staging, "boot", "etfsboot.com")
     efi_image = find_boot_image(staging, "efi", "efisys.bin")
@@ -71,11 +136,14 @@ def build(options: IsoBuildOptions, log: LogCallback, progress: ProgressCallback
         )
 
     log("Creating bootable ISO with xorriso (this can take a while)...")
-    _run(
+    _run_xorriso_progress(
         xorriso_argv(staging, destination, ISO_VOLUME_LABEL, bios_image, efi_image),
         log,
+        progress,
+        0.65,
+        0.95,
     )
-    progress(0.95, 1.0)
+    progress(0.97, 1.0)
 
     uid, gid = resolve_owner()
     try:

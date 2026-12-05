@@ -160,7 +160,12 @@ com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
 
 ## Notes
 
+- Live progress: the status line shows a percentage during downloads, USB flashing and ISO
+  building (file-copy bytes, `wimlib` split growth and `xorriso` output are all tracked).
 - ISO download links from Microsoft expire after ~24 hours; Auto11 always resolves a fresh link.
+- If you flash an Auto11-built ISO with **Rufus** instead, leave every checkbox in
+  "Customize Your Windows Experience" unticked — Rufus would write its own `autounattend.xml`
+  and may override the Auto11 settings (the same pitfall other unattend projects warn about).
 - Windows licensing/activation is unaffected: an ISO install with a generic key still requires
   a valid license to activate.
 

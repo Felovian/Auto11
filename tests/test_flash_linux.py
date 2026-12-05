@@ -136,7 +136,9 @@ def test_generate_iso_script_contains_pipeline():
     assert "df -B1 --output=avail" in script
     assert "<local-user>alice</local-user>" in script
     assert 'chown "$UID_:$GID_"' in script
-    assert "PROGRESS 40 100" in script
+    assert "PROGRESS 520 1000" in script
+    assert "start_progress" in script
+    assert "stop_progress" in script
     assert flatpak_support.HEREDOC_MARKER in script
 
 
@@ -161,3 +163,96 @@ def test_generated_host_scripts_pass_bash_syntax_check(tmp_path):
             ["bash", "-n", str(path)], capture_output=True, text=True
         )
         assert result.returncode == 0, result.stderr
+
+
+def _fake_iso_tree(root):
+    """Create a small fake ISO tree: boot files plus a tiny install.wim."""
+    (root / "boot").mkdir(parents=True)
+    (root / "boot" / "etfsboot.com").write_bytes(b"b" * 4096)
+    (root / "setup.exe").write_bytes(b"s" * 1024)
+    sources = root / "sources"
+    sources.mkdir()
+    (sources / "boot.wim").write_bytes(b"w" * 2048)
+    (sources / "install.wim").write_bytes(b"i" * 8192)
+    (root / "autounattend.xml").write_text("<xml/>", encoding="utf-8")
+
+
+def test_copy_iso_contents_reports_monotonic_byte_progress(tmp_path, monkeypatch):
+    from auto11 import flash_linux
+
+    # Small wim takes the plain-copy path; stub the tool check (not installed here).
+    monkeypatch.setattr(flash_linux.shutil, "which", lambda name: "/usr/bin/wimlib-imagex" if name == "wimlib-imagex" else None)
+    copy_iso_contents = flash_linux.copy_iso_contents
+
+    iso_mount = tmp_path / "iso"
+    target = tmp_path / "usb"
+    _fake_iso_tree(iso_mount)
+    reports = []
+
+    copy_iso_contents(str(iso_mount), str(target), lambda m: None, progress=lambda d, t: reports.append((d, t)))
+
+    # All files copied, autounattend.xml excluded, wim copied whole (small).
+    assert (target / "setup.exe").read_bytes() == b"s" * 1024
+    assert (target / "boot" / "etfsboot.com").exists()
+    assert (target / "sources" / "install.wim").read_bytes() == b"i" * 8192
+    assert not (target / "autounattend.xml").exists()
+
+    total = 4096 + 1024 + 2048 + 8192
+    assert reports, "progress callback was never called"
+    assert reports[-1] == (float(total), float(total))
+    done_values = [d for d, _t in reports]
+    assert done_values == sorted(done_values), "progress went backwards"
+    assert all(0 <= d <= t for d, t in reports)
+
+
+def test_run_script_parses_progress_lines(monkeypatch):
+    calls = []
+
+    class FakeProcess:
+        returncode = 0
+
+        def __init__(self):
+            self.stdout = iter(["hello\n", "PROGRESS 250 1000\n", "PROGRESS bad line\n", "DONE\n"])
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(flatpak_support.subprocess, "Popen", lambda *a, **k: FakeProcess())
+    monkeypatch.setattr("os.remove", lambda p: None)
+    flatpak_support._run_script("#!/bin/sh\necho hi\n", "test", lambda m: None, progress=lambda d, t: calls.append((d, t)))
+    assert calls == [(250.0, 1000.0)]
+
+
+def test_xorriso_progress_streaming(monkeypatch):
+    from auto11 import iso_build_linux
+
+    calls = []
+
+    class FakeStdout:
+        def __init__(self, text):
+            self._chars = iter(text)
+
+        def read(self, _n=1):
+            try:
+                return next(self._chars)
+            except StopIteration:
+                return ""
+
+    class FakeProcess:
+        returncode = 0
+
+        def __init__(self, text):
+            self.stdout = FakeStdout(text)
+
+        def wait(self):
+            return 0
+
+    stream = "  10.00% done\r  50.00% done\r 100.00% done\nxorriso: done\n"
+    monkeypatch.setattr(iso_build_linux.subprocess, "Popen", lambda *a, **k: FakeProcess(stream))
+    iso_build_linux._run_xorriso_progress(
+        ["xorriso"], lambda m: calls.append(("log", m)), lambda d, t: calls.append(("prog", d, t)), 0.65, 0.95
+    )
+    percents = [entry[1] for entry in calls if entry[0] == "prog" and len(entry) == 3]
+    # 10% -> 0.68, 50% -> 0.80, 100% -> 0.95
+    assert percents == [0.68, 0.80, 0.95]
+    assert ("log", "  xorriso: done") in calls

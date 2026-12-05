@@ -74,6 +74,59 @@ if [ ! -f "$ISO" ]; then
   exit 4
 fi
 
+# Progress poller: runs in the background, watches a directory grow and
+# reports PROGRESS <permille> 1000 lines that the GUI parses into the bar.
+POLLER=""
+start_progress() {{
+  local LO="$1" HI="$2" WATCH="$3" EXPECT="$4"
+  (
+    while true; do
+      CUR=$(du -sb "$WATCH" 2>/dev/null | cut -f1)
+      [ -z "$CUR" ] && CUR=0
+      if [ "$EXPECT" -le 0 ]; then PCT=$LO; else PCT=$(( LO + (HI - LO) * CUR / EXPECT )); fi
+      [ "$PCT" -gt "$HI" ] && PCT=$HI
+      [ "$PCT" -lt "$LO" ] && PCT=$LO
+      echo "PROGRESS $PCT 1000"
+      sleep 2
+    done
+  ) &
+  POLLER=$!
+}}
+stop_progress() {{
+  if [ -n "$POLLER" ]; then
+    kill "$POLLER" 2>/dev/null || true
+    wait "$POLLER" 2>/dev/null || true
+    POLLER=""
+  fi
+}}
+trap 'stop_progress; umount "$USB_MNT" 2>/dev/null || true; umount "$ISO_MNT" 2>/dev/null || true; rmdir "$USB_MNT" "$ISO_MNT" 2>/dev/null || true' EXIT
+
+# Progress poller: runs in the background, watches a directory grow and
+# reports PROGRESS <permille> 1000 lines that the GUI parses into the bar.
+POLLER=""
+start_progress() {{
+  local LO="$1" HI="$2" WATCH="$3" EXPECT="$4"
+  (
+    while true; do
+      CUR=$(du -sb "$WATCH" 2>/dev/null | cut -f1)
+      [ -z "$CUR" ] && CUR=0
+      if [ "$EXPECT" -le 0 ]; then PCT=$LO; else PCT=$(( LO + (HI - LO) * CUR / EXPECT )); fi
+      [ "$PCT" -gt "$HI" ] && PCT=$HI
+      [ "$PCT" -lt "$LO" ] && PCT=$LO
+      echo "PROGRESS $PCT 1000"
+      sleep 2
+    done
+  ) &
+  POLLER=$!
+}}
+stop_progress() {{
+  if [ -n "$POLLER" ]; then
+    kill "$POLLER" 2>/dev/null || true
+    wait "$POLLER" 2>/dev/null || true
+    POLLER=""
+  fi
+}}
+
 echo "Unmounting anything mounted from $DEV..."
 umount "$DEV"?* 2>/dev/null || true
 umount "$DEV"p?* 2>/dev/null || true
@@ -85,11 +138,21 @@ mkfs.vfat -F32 -n AUTO11 "$PART"
 
 USB_MNT="$(mktemp -d /tmp/auto11-usb.XXXXXX)"
 ISO_MNT="$(mktemp -d /tmp/auto11-iso.XXXXXX)"
-trap 'umount "$USB_MNT" 2>/dev/null || true; umount "$ISO_MNT" 2>/dev/null || true; rmdir "$USB_MNT" "$ISO_MNT" 2>/dev/null || true' EXIT
+trap 'stop_progress; umount "$USB_MNT" 2>/dev/null || true; umount "$ISO_MNT" 2>/dev/null || true; rmdir "$USB_MNT" "$ISO_MNT" 2>/dev/null || true' EXIT
 
 echo "Mounting USB partition and ISO..."
 mount "$PART" "$USB_MNT"
 mount -o loop,ro "$ISO" "$ISO_MNT"
+
+# Expected bytes on the stick: everything except the install image, plus the
+# install image itself (copied or split). The poller maps du growth onto
+# 10%..85% of the whole flash operation.
+CONTENT=$(du -sb --exclude='install.wim' --exclude='install.esd' --exclude='autounattend.xml' "$ISO_MNT" | cut -f1)
+WIM_SIZE=0
+if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.wim"); fi
+if [ -f "$ISO_MNT/sources/install.esd" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.esd"); fi
+EXPECT=$((CONTENT + WIM_SIZE))
+start_progress 100 850 "$USB_MNT" "$EXPECT"
 
 echo "Copying boot files (excluding the oversized install image)..."
 tar -C "$ISO_MNT" \\
@@ -113,6 +176,9 @@ if [ -n "$WIM" ]; then
   fi
 fi
 
+stop_progress
+echo "PROGRESS 900 1000"
+
 cat > "$USB_MNT/autounattend.xml" <<'{HEREDOC_MARKER}'
 {unattend}
 {HEREDOC_MARKER}
@@ -120,6 +186,7 @@ echo "Wrote $USB_MNT/autounattend.xml"
 
 echo "Syncing and unmounting..."
 sync
+echo "PROGRESS 1000 1000"
 echo "DONE"
 """
 
@@ -175,11 +242,15 @@ def _run_script(
     os.remove(script_path)
 
 
-def run_flash_script(options: "FlashOptions", log: "LogCallback") -> None:
+def run_flash_script(
+    options: "FlashOptions",
+    log: "LogCallback",
+    progress: ProgressCallback | None = None,
+) -> None:
     from . import flash_linux
 
     flash_linux.validate_device(options.drive_name)
-    _run_script(generate_flash_script(options), "flash", log)
+    _run_script(generate_flash_script(options), "flash", log, progress)
 
 
 def generate_iso_script(options: "IsoBuildOptions") -> str:
@@ -202,7 +273,7 @@ VOL="AUTO11_WIN11"
 UID_="{uid}"
 GID_="{gid}"
 
-for tool in mount umount tar stat xorriso wimlib-imagex; do
+for tool in mount umount tar stat du xorriso wimlib-imagex; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "ERROR: required tool '$tool' not found on the host (Arch/CachyOS: sudo pacman -S xorriso wimlib)"
     exit 3
@@ -224,12 +295,62 @@ if [ "$AVAIL" -lt "$NEEDED" ]; then
   exit 5
 fi
 
+# Progress pollers: background helpers that watch a path grow and report
+# PROGRESS <permille> 1000 lines that the GUI parses into the bar.
+POLLER=""
+start_progress() {{
+  local LO="$1" HI="$2" WATCH="$3" EXPECT="$4"
+  (
+    while true; do
+      CUR=$(du -sb "$WATCH" 2>/dev/null | cut -f1)
+      [ -z "$CUR" ] && CUR=0
+      if [ "$EXPECT" -le 0 ]; then PCT=$LO; else PCT=$(( LO + (HI - LO) * CUR / EXPECT )); fi
+      [ "$PCT" -gt "$HI" ] && PCT=$HI
+      [ "$PCT" -lt "$LO" ] && PCT=$LO
+      echo "PROGRESS $PCT 1000"
+      sleep 2
+    done
+  ) &
+  POLLER=$!
+}}
+start_progress_file() {{
+  local LO="$1" HI="$2" WATCH="$3" EXPECT="$4"
+  (
+    while true; do
+      CUR=$(stat -c %s "$WATCH" 2>/dev/null || echo 0)
+      [ -z "$CUR" ] && CUR=0
+      if [ "$EXPECT" -le 0 ]; then PCT=$LO; else PCT=$(( LO + (HI - LO) * CUR / EXPECT )); fi
+      [ "$PCT" -gt "$HI" ] && PCT=$HI
+      [ "$PCT" -lt "$LO" ] && PCT=$LO
+      echo "PROGRESS $PCT 1000"
+      sleep 2
+    done
+  ) &
+  POLLER=$!
+}}
+stop_progress() {{
+  if [ -n "$POLLER" ]; then
+    kill "$POLLER" 2>/dev/null || true
+    wait "$POLLER" 2>/dev/null || true
+    POLLER=""
+  fi
+}}
+
 STAGING=$(mktemp -d "$DEST_DIR/.auto11-iso-XXXXXX")
 ISO_MNT=$(mktemp -d /tmp/auto11-iso.XXXXXX)
-trap 'umount "$ISO_MNT" 2>/dev/null || true; rmdir "$ISO_MNT" 2>/dev/null || true; rm -rf "$STAGING"' EXIT
+trap 'stop_progress; umount "$ISO_MNT" 2>/dev/null || true; rmdir "$ISO_MNT" 2>/dev/null || true; rm -rf "$STAGING"' EXIT
 
 echo "Mounting source ISO..."
 mount -o loop,ro "$ISO" "$ISO_MNT"
+
+# Expected staging bytes: everything except the install image, plus the
+# install image (copied or split). Maps du growth onto 10%..50%.
+CONTENT=$(du -sb --exclude='install.wim' --exclude='install.esd' --exclude='autounattend.xml' "$ISO_MNT" | cut -f1)
+WIM_SIZE=0
+if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.wim"); fi
+if [ -f "$ISO_MNT/sources/install.esd" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.esd"); fi
+EXPECT=$((CONTENT + WIM_SIZE))
+start_progress 100 500 "$STAGING" "$EXPECT"
 
 echo "Copying modified image contents..."
 tar -C "$ISO_MNT" \\
@@ -237,7 +358,6 @@ tar -C "$ISO_MNT" \\
     --exclude='./sources/install.esd' \\
     --exclude='./autounattend.xml' \\
     -cf - . | tar -C "$STAGING" --no-same-owner -xf -
-echo "PROGRESS 40 100"
 
 mkdir -p "$STAGING/sources"
 WIM=""
@@ -254,7 +374,8 @@ if [ -n "$WIM" ]; then
     cp "$WIM" "$STAGING/sources/"
   fi
 fi
-echo "PROGRESS 55 100"
+stop_progress
+echo "PROGRESS 520 1000"
 
 umount "$ISO_MNT"
 
@@ -262,7 +383,7 @@ cat > "$STAGING/autounattend.xml" <<'{HEREDOC_MARKER}'
 {unattend}
 {HEREDOC_MARKER}
 echo "Wrote $STAGING/autounattend.xml"
-echo "PROGRESS 60 100"
+echo "PROGRESS 550 1000"
 
 BIOS_IMG="$(find "$STAGING" -iname etfsboot.com -print -quit)"
 EFI_IMG="$(find "$STAGING" -iname efisys.bin -print -quit)"
@@ -274,16 +395,20 @@ BIOS_REL="${{BIOS_IMG#"$STAGING"/}}"
 EFI_REL="${{EFI_IMG#"$STAGING"/}}"
 
 echo "Creating bootable ISO with xorriso (this can take a while)..."
+# The destination file grows as xorriso writes; poll it across 60%..95%.
+start_progress_file 600 950 "$DEST" "$ISO_SIZE"
 xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -no-emul-toc \\
   -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
   -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
   -V "$VOL" -o "$DEST" "$STAGING"
-echo "PROGRESS 95 100"
+stop_progress
+echo "PROGRESS 970 1000"
 
 if [ -n "$UID_" ]; then
   chown "$UID_:$GID_" "$DEST" 2>/dev/null || true
 fi
 
+echo "PROGRESS 1000 1000"
 echo "DONE"
 """
 

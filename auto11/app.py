@@ -220,10 +220,12 @@ class Auto11App(ctk.CTk):
                 elif kind == "done":
                     self._set_busy(False)
                     self._progress.set(1.0)
+                    self._status.configure(text="USB stick is ready.")
                     messagebox.showinfo(APP_TITLE, "USB stick is ready!")
                 elif kind == "iso_done":
                     self._set_busy(False)
                     self._progress.set(1.0)
+                    self._status.configure(text="Modified ISO created.")
                     messagebox.showinfo(APP_TITLE, f"Modified ISO created:\n{payload}")
                 elif kind == "error":
                     self._set_busy(False)
@@ -407,6 +409,8 @@ class Auto11App(ctk.CTk):
     def _iso_worker(self, options: iso_build.IsoBuildOptions) -> None:
         def progress(done: float, total: float) -> None:
             self._events.put(("progress", (done, total)))
+            if total:
+                self._events.put(("status", f"Building modified ISO... {done / total:.0%}"))
 
         try:
             if not os.path.isfile(options.iso_path):
@@ -427,17 +431,22 @@ class Auto11App(ctk.CTk):
             iso_path=self._iso_path,
             unattend_xml=build_unattend_xml(options),
         )
+
+        def progress(done: float, total: float) -> None:
+            self._events.put(("progress", (done, total)))
+            if total:
+                self._events.put(("status", f"Flashing USB stick... {done / total:.0%}"))
+
         try:
             if not os.path.isfile(flash_options.iso_path):
                 self._download_iso(flash_options.iso_path)
+            self._set_status("Flashing USB stick...")
             if flatpak_support.IN_FLATPAK:
-                flatpak_support.run_flash_script(flash_options, log=self._log_line)
-            else:
-                flash.flash(
-                    flash_options,
-                    log=self._log_line,
-                    progress=lambda done, total: self._events.put(("progress", (done, total))),
+                flatpak_support.run_flash_script(
+                    flash_options, log=self._log_line, progress=progress
                 )
+            else:
+                flash.flash(flash_options, log=self._log_line, progress=progress)
             self._events.put(("done", None))
         except Exception as exc:
             traceback.print_exc()
