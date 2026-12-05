@@ -169,7 +169,14 @@ if [ -n "$WIM" ]; then
   LIMIT=$((3800 * 1024 * 1024))
   if [ "$SIZE" -gt "$LIMIT" ]; then
     echo "install image is $((SIZE / 1024 / 1024)) MiB; splitting into .swm chunks..."
-    wimlib-imagex split "$WIM" "$USB_MNT/sources/$(basename "${{WIM%.*}}").swm" 3800
+    WIM_LOG=$(mktemp /tmp/auto11-wim.XXXXXX)
+    if ! wimlib-imagex split "$WIM" "$USB_MNT/sources/$(basename "${{WIM%.*}}").swm" 3800 >"$WIM_LOG" 2>&1; then
+      cat "$WIM_LOG"
+      rm -f "$WIM_LOG"
+      exit 8
+    fi
+    tail -1 "$WIM_LOG"
+    rm -f "$WIM_LOG"
   else
     echo "Copying install image ($((SIZE / 1024 / 1024)) MiB)..."
     cp "$WIM" "$USB_MNT/sources/"
@@ -379,7 +386,14 @@ if [ -n "$WIM" ]; then
   LIMIT=$((3800 * 1024 * 1024))
   if [ "$SIZE" -gt "$LIMIT" ]; then
     echo "install image is $((SIZE / 1024 / 1024)) MiB; splitting into .swm chunks..."
-    wimlib-imagex split "$WIM" "$STAGING/sources/$(basename "${{WIM%.*}}").swm" 3800
+    WIM_LOG=$(mktemp /tmp/auto11-wim.XXXXXX)
+    if ! wimlib-imagex split "$WIM" "$STAGING/sources/$(basename "${{WIM%.*}}").swm" 3800 >"$WIM_LOG" 2>&1; then
+      cat "$WIM_LOG"
+      rm -f "$WIM_LOG"
+      exit 8
+    fi
+    tail -1 "$WIM_LOG"
+    rm -f "$WIM_LOG"
   else
     echo "Copying install image ($((SIZE / 1024 / 1024)) MiB)..."
     cp "$WIM" "$STAGING/sources/"
@@ -408,7 +422,7 @@ echo "Creating bootable ISO with xorriso (this can take a while)..."
 # xorriso follows the staging symlinks (-f) while the ISO stays mounted.
 # The destination file grows as xorriso writes; poll it across 65%..95%.
 start_progress_file 650 950 "$DEST" "$ISO_SIZE"
-xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -no-emul-toc -f \\
+xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -f \\
   -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
   -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
   -V "$VOL" -o "$DEST" "$STAGING"

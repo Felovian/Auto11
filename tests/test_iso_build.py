@@ -25,6 +25,10 @@ def test_xorriso_argv_builds_eltorito_bios_and_uefi_command():
     assert "-eltorito-alt-boot" in argv
     assert argv.count("-no-emul-boot") == 2
     assert "-boot-load-size" in argv
+    # -f is required so xorriso follows the symlink staging overlay; the
+    # single-dash -no-emul-toc is not a valid xorrisofs option (xorriso 1.5.8).
+    assert "-f" in argv
+    assert "-no-emul-toc" not in argv
     assert argv[-1] == "/tmp/staging"
 
 

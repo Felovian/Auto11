@@ -43,10 +43,11 @@ def xorriso_argv(
 ) -> list[str]:
     """Arguments for xorriso's mkisofs emulation; boot image paths are relative
     to the source tree root (staging_dir). -f makes xorriso follow the
-    symlinks used by the disk-friendly staging overlay."""
+    symlinks used by the disk-friendly staging overlay (a documented xorrisofs
+    option; note the emulated-TOC flag is --emul-toc and stays off by default)."""
     return [
         "xorriso", "-as", "mkisofs",
-        "-r", "-J", "-joliet-long", "-l", "-iso-level", "3", "-no-emul-toc", "-f",
+        "-r", "-J", "-joliet-long", "-l", "-iso-level", "3", "-f",
         "-b", bios_image, "-no-emul-boot", "-boot-load-size", "8",
         "-eltorito-alt-boot", "-e", efi_image, "-no-emul-boot",
         "-V", volume_label,

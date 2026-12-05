@@ -189,10 +189,19 @@ def _split_wim_progress(
             progress(done + written, total)
         time.sleep(0.5)
     output = process.stdout.read() if process.stdout else ""
+    # "Splitting WIM: ... %" updates repeat every few MB; keep only the last
+    # one plus everything else (e.g. "Finished splitting" or error text).
+    last_update = ""
     for line in (output or "").splitlines():
         line = line.strip()
-        if line:
-            log(f"  {line}")
+        if not line:
+            continue
+        if line.startswith("Splitting WIM:"):
+            last_update = line
+            continue
+        log(f"  {line}")
+    if last_update:
+        log(f"  {last_update}")
     if process.returncode != 0:
         raise FlashError(f"wimlib-imagex split failed (exit {process.returncode})")
     return done + size, total

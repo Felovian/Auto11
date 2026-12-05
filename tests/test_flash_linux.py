@@ -133,7 +133,8 @@ def test_generate_iso_script_contains_pipeline():
     assert "-iname efisys.bin" in script
     assert "wimlib-imagex split" in script
     assert "ln -s \"$SRC_ENTRY\"" in script
-    assert "-no-emul-toc -f" in script
+    assert "-iso-level 3 -f" in script
+    assert "-no-emul-toc" not in script
     assert 'find "$ISO_MNT" -iname etfsboot.com' in script
     assert "NEEDED=$((ISO_SIZE + 2147483648))" in script
     assert "df -B1 --output=avail" in script
