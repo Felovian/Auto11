@@ -13,6 +13,7 @@ from tkinter import PhotoImage, filedialog, messagebox
 import customtkinter as ctk
 
 from . import flash, flatpak_support, iso_build, iso_downloader
+from .app_catalog import APP_CATALOG, all_apps, describe_selection
 from .unattend import APP_PRESETS, UnattendOptions, build_unattend_xml
 
 ctk.set_appearance_mode("dark")
@@ -29,6 +30,7 @@ PRESET_DESCRIPTIONS = {
     "Student": "LibreOffice, 7-Zip, VLC, Zoom, SumatraPDF, Obsidian",
     "Creative": "GIMP, Krita, Inkscape, Blender, Audacity, OBS Studio, DaVinci Resolve",
 }
+CUSTOM_PRESET = "Custom"
 
 
 class Auto11App(ctk.CTk):
@@ -147,14 +149,24 @@ class Auto11App(ctk.CTk):
             anchor="w", padx=12, pady=(10, 4)
         )
 
+        self._custom_apps: tuple[str, ...] = ()
+
         row = ctk.CTkFrame(frame, fg_color="transparent")
         row.pack(fill="x", padx=12, pady=(0, 2))
         ctk.CTkLabel(row, text="Preset:", width=110, anchor="w").pack(side="left")
         self._app_preset = ctk.CTkOptionMenu(
-            row, values=list(APP_PRESETS), command=self._on_preset_change, width=160
+            row,
+            values=[*APP_PRESETS, CUSTOM_PRESET],
+            command=self._on_preset_change,
+            width=160,
         )
         self._app_preset.set("Minimal")
         self._app_preset.pack(side="left", padx=(0, 8))
+
+        self._choose_apps_button = ctk.CTkButton(
+            row, text="Choose apps…", width=130, command=self._choose_apps
+        )
+        self._choose_apps_button.pack(side="left")
 
         self._apps_label = ctk.CTkLabel(
             frame, text=PRESET_DESCRIPTIONS["Minimal"], anchor="w", justify="left", wraplength=620
@@ -162,7 +174,105 @@ class Auto11App(ctk.CTk):
         self._apps_label.pack(fill="x", padx=12, pady=(0, 10))
 
     def _on_preset_change(self, preset: str) -> None:
-        self._apps_label.configure(text=PRESET_DESCRIPTIONS.get(preset, ""))
+        if preset != CUSTOM_PRESET:
+            # Picking a preset replaces any custom selection.
+            self._custom_apps = ()
+            self._apps_label.configure(text=PRESET_DESCRIPTIONS.get(preset, ""))
+        else:
+            self._apps_label.configure(text=describe_selection(self._custom_apps))
+
+    def _effective_apps(self) -> tuple[str, ...]:
+        if self._app_preset.get() == CUSTOM_PRESET:
+            return self._custom_apps
+        return APP_PRESETS.get(self._app_preset.get(), ())
+
+    def _choose_apps(self) -> None:
+        """Open the pick-your-own-apps dialog (Winhance-style catalog)."""
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Choose apps to install after setup")
+        dialog.geometry("560x640")
+        dialog.transient(self)
+
+        current = set(self._effective_apps())
+        checks: dict[str, ctk.CTkCheckBox] = {}
+
+        top = ctk.CTkFrame(dialog, fg_color="transparent")
+        top.pack(fill="x", padx=12, pady=(12, 4))
+        count_label = ctk.CTkLabel(top, text="", anchor="w")
+
+        search_var = ctk.StringVar()
+        search_entry = ctk.CTkEntry(
+            top, placeholder_text="Search apps…", textvariable=search_var, width=280
+        )
+        search_entry.pack(side="left")
+        count_label.pack(side="left", padx=12)
+
+        body = ctk.CTkScrollableFrame(dialog, width=520, height=460)
+        body.pack(fill="both", expand=True, padx=12, pady=4)
+        category_frames: list[tuple[str, ctk.CTkFrame]] = []
+
+        for category, apps in APP_CATALOG.items():
+            section = ctk.CTkFrame(body, fg_color="transparent")
+            ctk.CTkLabel(
+                section, text=category, font=ctk.CTkFont(size=13, weight="bold")
+            ).pack(anchor="w", pady=(8, 2))
+            for name, app_id in apps:
+                box = ctk.CTkCheckBox(
+                    section,
+                    text=f"{name}  ({app_id})",
+                    command=lambda: _update_count(),
+                )
+                if app_id in current:
+                    box.select()
+                box.pack(anchor="w", padx=(16, 0), pady=1)
+                checks[app_id] = box
+            section.pack(fill="x")
+            category_frames.append((category, section))
+
+        def _update_count() -> None:
+            selected = sum(1 for box in checks.values() if box.get())
+            count_label.configure(text=f"{selected} selected")
+
+        def _apply_filter(*_args) -> None:
+            needle = search_var.get().strip().lower()
+            for category, section in category_frames:
+                visible = 0
+                for child in section.winfo_children():
+                    if not isinstance(child, ctk.CTkCheckBox):
+                        continue
+                    match = (
+                        not needle
+                        or needle in child.cget("text").lower()
+                        or needle in category.lower()
+                    )
+                    child.pack() if match else child.pack_forget()
+                    visible += 1 if match else 0
+                section.pack(fill="x") if visible else section.pack_forget()
+
+        search_var.trace_add("write", _apply_filter)
+
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(fill="x", padx=12, pady=(4, 12))
+
+        def _save() -> None:
+            self._custom_apps = tuple(
+                app_id for app_id, box in checks.items() if box.get()
+            )
+            self._app_preset.set(CUSTOM_PRESET)
+            self._apps_label.configure(text=describe_selection(self._custom_apps))
+            dialog.destroy()
+
+        ctk.CTkButton(
+            buttons, text="Clear all", width=110, fg_color="gray30",
+            command=lambda: [box.deselect() for box in checks.values()] + [_update_count()],
+        ).pack(side="left")
+        ctk.CTkButton(
+            buttons, text="Cancel", width=110, fg_color="gray30", command=dialog.destroy
+        ).pack(side="right")
+        ctk.CTkButton(buttons, text="Save selection", width=160, command=_save).pack(
+            side="right", padx=8
+        )
+        _update_count()
 
     def _build_status_section(self) -> None:
         # Reserve the action buttons at the bottom edge first so they stay
@@ -385,7 +495,7 @@ class Auto11App(ctk.CTk):
             bypass_hardware_checks=bool(self._bypass_checks.get()),
             skip_privacy_questions=bool(self._skip_privacy.get()),
             product_key=self._product_key.get().strip(),
-            winget_apps=APP_PRESETS.get(self._app_preset.get(), ()),
+            winget_apps=self._effective_apps(),
             remove_bloat=bool(self._remove_bloat.get()),
         )
 

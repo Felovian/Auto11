@@ -84,7 +84,13 @@ module and the build runs offline.
 
 ## Apps after setup
 
-Pick a preset in the **Apps after setup** dropdown in the Auto11 window before flashing.
+Pick a preset in the **Apps after setup** dropdown in the Auto11 window before flashing,
+or click **Choose apps…** to hand-pick from a searchable catalog of 160 apps in 15
+categories (Browsers, Multimedia, Compression, Gaming, Imaging, Privacy/Security, Remote
+Access, ...) — the same catalog and winget ids [Winhance](https://github.com/memstechtips/Winhance)
+offers for its External Apps section. Your selection sets the preset dropdown to
+**Custom**; picking a preset again replaces the custom selection.
+
 The preset writes `FirstLogonCommands` into `autounattend.xml`, so the target PC installs
 your chosen apps automatically the first time you log in — nothing is pre-baked into the
 ISO, and the apps come from winget's official package sources:
@@ -95,6 +101,7 @@ ISO, and the apps come from winget's official package sources:
 | **Gaming** | Steam, Discord, Epic Games Launcher, GOG Galaxy, MSI Afterburner |
 | **Student** | LibreOffice, 7-Zip, VLC, Zoom, SumatraPDF, Obsidian |
 | **Creative** | GIMP, Krita, Inkscape, Blender, Audacity, OBS Studio, DaVinci Resolve |
+| **Custom** | whatever you picked with **Choose apps…** |
 
 The target PC needs **internet access at first login** for the winget installs. Each app
 installs independently — a failed or missing package never blocks the setup or the other
@@ -174,6 +181,7 @@ Platform-specific code is imported lazily, so the whole suite runs on any OS.
 main.py                     entry point / elevation bootstrap
 auto11/app.py               CustomTkinter GUI
 auto11/iso_downloader.py    Microsoft download API client (Fido-style handshake)
+auto11/app_catalog.py       Searchable app catalog for the "Choose apps…" picker (Winhance-based)
 auto11/unattend.py          autounattend.xml generation
 auto11/flash.py             shared types + platform dispatch
 auto11/flash_windows.py     Windows flashing (robocopy + wimlib)
