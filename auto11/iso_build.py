@@ -1,0 +1,124 @@
+"""Build a bootable ISO from the modified Windows 11 image (Linux).
+
+The generated ISO contains the same modifications as the USB stick:
+all original ISO files, the install image split into .swm chunks when needed,
+and the generated autounattend.xml. The boot catalog is rebuilt with xorriso
+using El Torito for both BIOS (boot/etfsboot.com) and UEFI
+(efi/microsoft/boot/efisys.bin), so the result boots everywhere the original
+ISO does.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from typing import Callable
+
+from .flash import LogCallback, PlatformError, ProgressCallback
+
+ISO_VOLUME_LABEL = "AUTO11_WIN11"
+BIOS_BOOT_IMAGE = "boot/etfsboot.com"
+EFI_BOOT_IMAGE = "efi/microsoft/boot/efisys.bin"
+
+LogCallbackT = Callable[[str], None]
+ProgressCallbackT = Callable[[float, float], None]
+
+
+@dataclass
+class IsoBuildOptions:
+    iso_path: str
+    destination: str
+    unattend_xml: str
+    owner_uid: int | None = None
+    owner_gid: int | None = None
+
+
+def xorriso_argv(
+    staging_dir: str,
+    destination: str,
+    volume_label: str,
+    bios_image: str,
+    efi_image: str,
+) -> list[str]:
+    """Arguments for xorriso's mkisofs emulation; boot image paths are relative
+    to the source tree root (staging_dir)."""
+    return [
+        "xorriso", "-as", "mkisofs",
+        "-r", "-J", "-joliet-long", "-l", "-iso-level", "3", "-no-emul-toc",
+        "-b", bios_image, "-no-emul-boot", "-boot-load-size", "8",
+        "-eltorito-alt-boot", "-e", efi_image, "-no-emul-boot",
+        "-V", volume_label,
+        "-o", destination,
+        staging_dir,
+    ]
+
+
+def _resolve_case_insensitive(root: str, relative: str) -> str | None:
+    current = root
+    for part in relative.split("/"):
+        if not os.path.isdir(current):
+            return None
+        match = next(
+            (entry for entry in os.listdir(current) if entry.lower() == part.lower()),
+            None,
+        )
+        if match is None:
+            return None
+        current = os.path.join(current, match)
+    return current
+
+
+def find_boot_image(staging: str, directory: str, filename: str) -> str | None:
+    """Locate a boot image inside the staging tree (case-insensitive, ISO9660
+    trees may use any letter case) and return its path relative to the staging
+    root, or None."""
+    base = _resolve_case_insensitive(staging, directory)
+    if base is None:
+        return None
+    for root, _dirs, files in os.walk(base):
+        for name in files:
+            if name.lower() == filename.lower():
+                relative = os.path.relpath(os.path.join(root, name), staging)
+                return relative.replace(os.sep, "/")
+    return None
+
+
+def resolve_owner() -> tuple[int, int]:
+    """(uid, gid) of the invoking user, even after a pkexec re-exec as root."""
+    if "PKEXEC_UID" in os.environ:
+        uid = int(os.environ["PKEXEC_UID"])
+    else:
+        uid = os.getuid()
+    try:
+        import pwd
+
+        gid = pwd.getpwuid(uid).pw_gid
+    except (ImportError, KeyError):
+        gid = os.getgid()
+    return uid, gid
+
+
+def required_free_bytes(iso_path: str) -> int:
+    """Staging copy + final ISO, on top of the source ISO itself."""
+    return os.path.getsize(iso_path) * 2 + 1024**3
+
+
+def ensure_free_space(destination: str, iso_path: str) -> None:
+    destination_dir = os.path.dirname(os.path.abspath(destination)) or "/"
+    free = shutil.disk_usage(destination_dir).free
+    needed = required_free_bytes(iso_path)
+    if free < needed:
+        raise PlatformError(
+            f"Not enough free space in {destination_dir}: need ~{needed / 1024**3:.0f} GB, "
+            f"have {free / 1024**3:.0f} GB"
+        )
+
+
+def build(options: IsoBuildOptions, log: LogCallback, progress: ProgressCallback) -> None:
+    if os.name == "posix":
+        from . import iso_build_linux
+
+        iso_build_linux.build(options, log, progress)
+    else:
+        raise PlatformError("Creating a modified ISO is currently supported on Linux only.")

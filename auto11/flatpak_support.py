@@ -1,8 +1,8 @@
-"""Flatpak support: run the privileged flash step on the host.
+"""Flatpak support: run the privileged flash / ISO-build steps on the host.
 
 A Flatpak sandbox cannot mount filesystems or write block devices, so inside
-Flatpak the GUI generates a self-contained flash script (standard host tools:
-parted, mkfs.vfat, wimlib-imagex) and executes it with:
+Flatpak the GUI generates a self-contained script (standard host tools:
+parted, mkfs.vfat, wimlib-imagex, xorriso) and executes it with:
 
     flatpak-spawn --host pkexec bash <script>
 
@@ -14,14 +14,17 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from .flash import FlashOptions, LogCallback
+    from .iso_build import IsoBuildOptions
 
 IN_FLATPAK = os.path.exists("/.flatpak-info")
 
 HEREDOC_MARKER = "AUTO11_UNATTEND_EOF"
+
+ProgressCallback = Callable[[float, float], None]
 
 
 class FlatpakFlashError(RuntimeError):
@@ -121,20 +124,25 @@ echo "DONE"
 """
 
 
-def script_cache_path() -> str:
+def _script_cache_path(name: str) -> str:
     cache_root = os.path.join(os.path.expanduser("~"), ".cache", "auto11")
     os.makedirs(cache_root, exist_ok=True)
-    return os.path.join(cache_root, f"flash-{int(time.time())}.sh")
+    return os.path.join(cache_root, f"{name}-{int(time.time())}.sh")
 
 
-def run_flash_script(options: "FlashOptions", log: "LogCallback") -> None:
-    from . import flash_linux
+def script_cache_path() -> str:
+    return _script_cache_path("flash")
 
-    flash_linux.validate_device(options.drive_name)
 
-    script_path = script_cache_path()
+def _run_script(
+    script: str,
+    name: str,
+    log: "LogCallback",
+    progress: ProgressCallback | None = None,
+) -> None:
+    script_path = _script_cache_path(name)
     with open(script_path, "w", encoding="utf-8") as handle:
-        handle.write(generate_flash_script(options))
+        handle.write(script)
 
     command = ["flatpak-spawn", "--host", "pkexec", "bash", script_path]
     log(f"> {' '.join(command)}")
@@ -147,12 +155,142 @@ def run_flash_script(options: "FlashOptions", log: "LogCallback") -> None:
     )
     assert process.stdout is not None
     for line in process.stdout:
-        log(line.rstrip())
+        line = line.rstrip()
+        if progress is not None and line.startswith("PROGRESS "):
+            parts = line.split()
+            if len(parts) >= 3:
+                try:
+                    progress(float(parts[1]), float(parts[2]))
+                    continue
+                except ValueError:
+                    pass
+        log(line)
     process.wait()
     if process.returncode == 126:
         raise FlatpakFlashError("Admin authorization was cancelled")
     if process.returncode != 0:
         raise FlatpakFlashError(
-            f"Host flash script failed (exit {process.returncode}); see the log above"
+            f"Host {name} script failed (exit {process.returncode}); see the log above"
         )
     os.remove(script_path)
+
+
+def run_flash_script(options: "FlashOptions", log: "LogCallback") -> None:
+    from . import flash_linux
+
+    flash_linux.validate_device(options.drive_name)
+    _run_script(generate_flash_script(options), "flash", log)
+
+
+def generate_iso_script(options: "IsoBuildOptions") -> str:
+    """Render the host-side script that builds the bootable modified ISO."""
+    iso_path = options.iso_path
+    destination = options.destination
+    unattend = options.unattend_xml
+    if HEREDOC_MARKER in unattend:
+        raise FlatpakFlashError("Unattend XML contains the reserved heredoc marker")
+    uid = "" if options.owner_uid is None else str(options.owner_uid)
+    gid = "" if options.owner_gid is None else str(options.owner_gid)
+
+    return f"""#!/usr/bin/env bash
+# Auto11 ISO build script (generated; runs as root on the host)
+set -euo pipefail
+
+ISO="{iso_path}"
+DEST="{destination}"
+VOL="AUTO11_WIN11"
+UID_="{uid}"
+GID_="{gid}"
+
+for tool in mount umount tar stat xorriso wimlib-imagex; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "ERROR: required tool '$tool' not found on the host (Arch/CachyOS: sudo pacman -S xorriso wimlib)"
+    exit 3
+  fi
+done
+
+if [ ! -f "$ISO" ]; then
+  echo "ERROR: ISO $ISO does not exist on the host"
+  exit 4
+fi
+
+DEST_DIR="$(dirname "$DEST")"
+mkdir -p "$DEST_DIR"
+AVAIL=$(df -B1 --output=avail "$DEST_DIR" | tail -1)
+ISO_SIZE=$(stat -c %s "$ISO")
+NEEDED=$((ISO_SIZE * 2 + 1073741824))
+if [ "$AVAIL" -lt "$NEEDED" ]; then
+  echo "ERROR: not enough free space in $DEST_DIR: need ~$((NEEDED / 1024 / 1024 / 1024)) GB, have $((AVAIL / 1024 / 1024 / 1024)) GB"
+  exit 5
+fi
+
+STAGING=$(mktemp -d "$DEST_DIR/.auto11-iso-XXXXXX")
+ISO_MNT=$(mktemp -d /tmp/auto11-iso.XXXXXX)
+trap 'umount "$ISO_MNT" 2>/dev/null || true; rmdir "$ISO_MNT" 2>/dev/null || true; rm -rf "$STAGING"' EXIT
+
+echo "Mounting source ISO..."
+mount -o loop,ro "$ISO" "$ISO_MNT"
+
+echo "Copying modified image contents..."
+tar -C "$ISO_MNT" \\
+    --exclude='./sources/install.wim' \\
+    --exclude='./sources/install.esd' \\
+    --exclude='./autounattend.xml' \\
+    -cf - . | tar -C "$STAGING" --no-same-owner -xf -
+echo "PROGRESS 40 100"
+
+mkdir -p "$STAGING/sources"
+WIM=""
+if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM="$ISO_MNT/sources/install.wim"; fi
+if [ -f "$ISO_MNT/sources/install.esd" ]; then WIM="$ISO_MNT/sources/install.esd"; fi
+if [ -n "$WIM" ]; then
+  SIZE=$(stat -c %s "$WIM")
+  LIMIT=$((3800 * 1024 * 1024))
+  if [ "$SIZE" -gt "$LIMIT" ]; then
+    echo "install image is $((SIZE / 1024 / 1024)) MiB; splitting into .swm chunks..."
+    wimlib-imagex split "$WIM" "$STAGING/sources/$(basename "${{WIM%.*}}").swm" 3800
+  else
+    echo "Copying install image ($((SIZE / 1024 / 1024)) MiB)..."
+    cp "$WIM" "$STAGING/sources/"
+  fi
+fi
+echo "PROGRESS 55 100"
+
+umount "$ISO_MNT"
+
+cat > "$STAGING/autounattend.xml" <<'{HEREDOC_MARKER}'
+{unattend}
+{HEREDOC_MARKER}
+echo "Wrote $STAGING/autounattend.xml"
+echo "PROGRESS 60 100"
+
+BIOS_IMG="$(find "$STAGING" -iname etfsboot.com -print -quit)"
+EFI_IMG="$(find "$STAGING" -iname efisys.bin -print -quit)"
+if [ -z "$BIOS_IMG" ] || [ -z "$EFI_IMG" ]; then
+  echo "ERROR: boot images (etfsboot.com / efisys.bin) not found in the source ISO"
+  exit 6
+fi
+BIOS_REL="${{BIOS_IMG#"$STAGING"/}}"
+EFI_REL="${{EFI_IMG#"$STAGING"/}}"
+
+echo "Creating bootable ISO with xorriso (this can take a while)..."
+xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -no-emul-toc \\
+  -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
+  -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
+  -V "$VOL" -o "$DEST" "$STAGING"
+echo "PROGRESS 95 100"
+
+if [ -n "$UID_" ]; then
+  chown "$UID_:$GID_" "$DEST" 2>/dev/null || true
+fi
+
+echo "DONE"
+"""
+
+
+def run_iso_script(
+    options: "IsoBuildOptions",
+    log: "LogCallback",
+    progress: ProgressCallback | None = None,
+) -> None:
+    _run_script(generate_iso_script(options), "iso", log, progress)

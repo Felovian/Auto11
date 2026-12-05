@@ -10,7 +10,7 @@ from tkinter import PhotoImage, filedialog, messagebox
 
 import customtkinter as ctk
 
-from . import flash, flatpak_support, iso_downloader
+from . import flash, flatpak_support, iso_build, iso_downloader
 from .unattend import APP_PRESETS, UnattendOptions, build_unattend_xml
 
 ctk.set_appearance_mode("dark")
@@ -19,6 +19,7 @@ ctk.set_default_color_theme("blue")
 APP_TITLE = "Auto11 — clean Windows 11 USB"
 WINDOW_SIZE = "720x700"
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
+ISO_OUTPUT_NAME = "Win11_auto11_modified.iso"
 
 PRESET_DESCRIPTIONS = {
     "Minimal": "No extra apps — clean, stock Windows 11.",
@@ -156,13 +157,18 @@ class Auto11App(ctk.CTk):
         self._apps_label.configure(text=PRESET_DESCRIPTIONS.get(preset, ""))
 
     def _build_status_section(self) -> None:
-        # Reserve the flash button at the bottom edge first so it stays
+        # Reserve the action buttons at the bottom edge first so they stay
         # visible when the language row grows the window content.
         self._flash_button = ctk.CTkButton(
             self, text="Flash USB stick", height=44, font=ctk.CTkFont(size=16, weight="bold"),
             command=self._start_flash,
         )
         self._flash_button.pack(side="bottom", fill="x", padx=16, pady=(10, 16))
+        self._iso_button = ctk.CTkButton(
+            self, text="Save modified ISO (bootable, Linux)", height=32,
+            command=self._start_iso_build,
+        )
+        self._iso_button.pack(side="bottom", fill="x", padx=16)
 
         frame = ctk.CTkFrame(self, corner_radius=8)
         frame.pack(fill="both", expand=True, padx=16, pady=(10, 0))
@@ -211,13 +217,15 @@ class Auto11App(ctk.CTk):
                 elif kind == "languages":
                     self._languages_done(payload)
                 elif kind == "done":
-                    self._busy = False
-                    self._flash_button.configure(state="normal")
+                    self._set_busy(False)
                     self._progress.set(1.0)
                     messagebox.showinfo(APP_TITLE, "USB stick is ready!")
+                elif kind == "iso_done":
+                    self._set_busy(False)
+                    self._progress.set(1.0)
+                    messagebox.showinfo(APP_TITLE, f"Modified ISO created:\n{payload}")
                 elif kind == "error":
-                    self._busy = False
-                    self._flash_button.configure(state="normal")
+                    self._set_busy(False)
                     self._progress.set(0)
                     self._set_status(f"Error: {payload}")
                     messagebox.showerror(APP_TITLE, payload)
@@ -277,6 +285,29 @@ class Auto11App(ctk.CTk):
                 return drive
         return None
 
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        state = "disabled" if busy else "normal"
+        self._flash_button.configure(state=state)
+        self._iso_button.configure(state=state)
+
+    def _unattend_options(self) -> UnattendOptions:
+        return UnattendOptions(
+            username=(self._username.get().strip() or "user"),
+            password=self._password.get(),
+            display_name=self._username.get().strip().title() or "User",
+            bypass_hardware_checks=bool(self._bypass_checks.get()),
+            skip_privacy_questions=bool(self._skip_privacy.get()),
+            product_key=self._product_key.get().strip(),
+            winget_apps=APP_PRESETS.get(self._app_preset.get(), ()),
+        )
+
+    def _ensure_iso_path(self) -> str:
+        if not self._iso_path:
+            self._iso_path = os.path.join(os.path.expanduser("~"), "Downloads", "Win11_auto11.iso")
+            self._iso_label.configure(text=f"ISO will be downloaded to: {self._iso_path}")
+        return self._iso_path
+
     def _start_flash(self) -> None:
         if self._busy:
             self._set_status("A flash operation is already running.")
@@ -292,9 +323,7 @@ class Auto11App(ctk.CTk):
         if drive is None:
             messagebox.showwarning(APP_TITLE, "Insert a USB stick and press Refresh.")
             return
-        if not self._iso_path:
-            self._iso_path = os.path.join(os.path.expanduser("~"), "Downloads", "Win11_auto11.iso")
-            self._iso_label.configure(text=f"ISO will be downloaded to: {self._iso_path}")
+        iso_path = self._ensure_iso_path()
 
         if not messagebox.askyesno(
             APP_TITLE,
@@ -303,18 +332,9 @@ class Auto11App(ctk.CTk):
         ):
             return
 
-        options = UnattendOptions(
-            username=(self._username.get().strip() or "user"),
-            password=self._password.get(),
-            display_name=self._username.get().strip().title() or "User",
-            bypass_hardware_checks=bool(self._bypass_checks.get()),
-            skip_privacy_questions=bool(self._skip_privacy.get()),
-            product_key=self._product_key.get().strip(),
-            winget_apps=APP_PRESETS.get(self._app_preset.get(), ()),
-        )
+        options = self._unattend_options()
 
-        self._busy = True
-        self._flash_button.configure(state="disabled")
+        self._set_busy(True)
         self._progress.set(0)
         self._set_status("Working...")
         threading.Thread(
@@ -322,6 +342,62 @@ class Auto11App(ctk.CTk):
             args=(drive, options),
             daemon=True,
         ).start()
+
+    def _start_iso_build(self) -> None:
+        if self._busy:
+            self._set_status("A flash operation is already running.")
+            return
+        try:
+            self._begin_iso_build()
+        except Exception:
+            traceback.print_exc()
+            messagebox.showerror(APP_TITLE, "Could not start the ISO build:\n\n" + traceback.format_exc())
+
+    def _begin_iso_build(self) -> None:
+        if os.name == "nt":
+            messagebox.showinfo(
+                APP_TITLE,
+                "Saving a modified ISO is currently supported on Linux only.",
+            )
+            return
+        iso_path = self._ensure_iso_path()
+        destination = os.path.join(os.path.expanduser("~"), "Downloads", ISO_OUTPUT_NAME)
+
+        if not messagebox.askyesno(
+            APP_TITLE,
+            f"This builds {destination}: the latest Windows 11 image with the Auto11 "
+            "unattend modifications baked in, bootable in BIOS and UEFI.\n\n"
+            "It needs roughly 18 GB of free disk space and can take several minutes.\n\nContinue?",
+        ):
+            return
+
+        options = iso_build.IsoBuildOptions(
+            iso_path=iso_path,
+            destination=destination,
+            unattend_xml=build_unattend_xml(self._unattend_options()),
+        )
+
+        self._set_busy(True)
+        self._progress.set(0)
+        self._set_status("Working...")
+        threading.Thread(target=self._iso_worker, args=(options,), daemon=True).start()
+
+    def _iso_worker(self, options: iso_build.IsoBuildOptions) -> None:
+        def progress(done: float, total: float) -> None:
+            self._events.put(("progress", (done, total)))
+
+        try:
+            if not os.path.isfile(options.iso_path):
+                self._download_iso(options.iso_path)
+            self._set_status("Building modified ISO...")
+            if flatpak_support.IN_FLATPAK:
+                flatpak_support.run_iso_script(options, log=self._log_line, progress=progress)
+            else:
+                iso_build.build(options, log=self._log_line, progress=progress)
+            self._events.put(("iso_done", options.destination))
+        except Exception as exc:
+            traceback.print_exc()
+            self._events.put(("error", f"{type(exc).__name__}: {exc}"))
 
     def _flash_worker(self, drive: flash.UsbDrive, options: UnattendOptions) -> None:
         flash_options = flash.FlashOptions(

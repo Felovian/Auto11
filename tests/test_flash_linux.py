@@ -1,10 +1,13 @@
 import json
+import shutil
+import subprocess
 
 import pytest
 
 from auto11 import flatpak_support
 from auto11.flash import FlashOptions
 from auto11.flash_linux import FlashError, parse_lsblk, validate_device
+from auto11.iso_build import IsoBuildOptions
 
 LSBLK_JSON = json.dumps(
     {
@@ -106,3 +109,55 @@ def test_generate_flash_script_rejects_reserved_marker():
         flatpak_support.generate_flash_script(
             _options(unattend_xml="x\nAUTO11_UNATTEND_EOF\ny")
         )
+
+
+def _iso_options(**overrides) -> IsoBuildOptions:
+    defaults = dict(
+        iso_path="/home/user/Downloads/Win11_auto11.iso",
+        destination="/home/user/Downloads/Win11_auto11_modified.iso",
+        unattend_xml="<unattend><local-user>alice</local-user></unattend>",
+        owner_uid=1000,
+        owner_gid=1000,
+    )
+    defaults.update(overrides)
+    return IsoBuildOptions(**defaults)
+
+
+def test_generate_iso_script_contains_pipeline():
+    script = flatpak_support.generate_iso_script(_iso_options())
+    assert script.startswith("#!/usr/bin/env bash")
+    assert 'ISO="/home/user/Downloads/Win11_auto11.iso"' in script
+    assert 'DEST="/home/user/Downloads/Win11_auto11_modified.iso"' in script
+    assert "xorriso -as mkisofs" in script
+    assert "-eltorito-alt-boot" in script
+    assert "-iname efisys.bin" in script
+    assert "wimlib-imagex split" in script
+    assert "--exclude='./sources/install.wim'" in script
+    assert "df -B1 --output=avail" in script
+    assert "<local-user>alice</local-user>" in script
+    assert 'chown "$UID_:$GID_"' in script
+    assert "PROGRESS 40 100" in script
+    assert flatpak_support.HEREDOC_MARKER in script
+
+
+def test_generate_iso_script_rejects_reserved_marker():
+    with pytest.raises(flatpak_support.FlatpakFlashError):
+        flatpak_support.generate_iso_script(
+            _iso_options(unattend_xml="x\nAUTO11_UNATTEND_EOF\ny")
+        )
+
+
+def test_generated_host_scripts_pass_bash_syntax_check(tmp_path):
+    if shutil.which("bash") is None:
+        pytest.skip("bash not available")
+    scripts = [
+        flatpak_support.generate_flash_script(_options()),
+        flatpak_support.generate_iso_script(_iso_options()),
+    ]
+    for index, script in enumerate(scripts):
+        path = tmp_path / f"script-{index}.sh"
+        path.write_text(script, encoding="utf-8")
+        result = subprocess.run(
+            ["bash", "-n", str(path)], capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr

@@ -24,6 +24,8 @@ Auto11 is a small GUI app for **Windows and Linux** that:
    - Uses a generic installer product key so no key is required to install
    - Optionally installs an app preset after first login via winget: **Minimal**
      (nothing), **Gaming**, **Student** or **Creative**
+5. Can also save the modified image as a **bootable ISO** (`Win11_auto11_modified.iso`,
+   BIOS + UEFI) — handy for VMs or for burning/flashing later (Linux only).
 
 Everything after setup stays stock — Auto11 does **not** remove or modify components in the
 image itself.
@@ -47,7 +49,7 @@ cache hits and finish in seconds.
 You also need the flash tools on the **host** (CachyOS/Arch):
 
 ```bash
-sudo pacman -S --needed wimlib dosfstools parted util-linux
+sudo pacman -S --needed wimlib dosfstools parted util-linux xorriso
 ```
 
 ### How it works inside the sandbox
@@ -88,6 +90,19 @@ ISO, and the apps come from winget's official package sources:
 The target PC needs **internet access at first login** for the winget installs. Each app
 installs independently — a failed or missing package never blocks the setup or the other
 apps, and Windows is fully usable either way.
+
+## Save a modified ISO
+
+The **Save modified ISO** button builds `~/Downloads/Win11_auto11_modified.iso` — the same
+modified image that goes on the USB stick (original files, `install.wim` split into `.swm`
+chunks when needed, `autounattend.xml` at the root), repacked into a bootable ISO with
+El Torito entries for both BIOS and UEFI.
+
+- No USB stick needed — useful for VMs, burning to DVD, or flashing later with Rufus/Ventoy
+- Needs roughly **18 GB of free disk space** in `~/Downloads` (staging copy + result) and
+  takes a few minutes
+- Requires `xorriso` and `wimlib` on the host (Linux only for now)
+- Windows setup treats it exactly like the original ISO, but unattended
 
 ## Linux (CachyOS / Arch) without Flatpak
 
@@ -137,7 +152,9 @@ auto11/unattend.py          autounattend.xml generation
 auto11/flash.py             shared types + platform dispatch
 auto11/flash_windows.py     Windows flashing (robocopy + wimlib)
 auto11/flash_linux.py       Linux flashing (lsblk/parted/mkfs.vfat + wimlib)
-auto11/flatpak_support.py   Flatpak sandbox handling (host-side flash script)
+auto11/iso_build.py         Modified-ISO building (xorriso El Torito BIOS + UEFI)
+auto11/iso_build_linux.py   Modified-ISO building, local root backend
+auto11/flatpak_support.py   Flatpak sandbox handling (host-side flash/ISO scripts)
 com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
 ```
 
