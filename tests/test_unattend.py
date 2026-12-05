@@ -154,10 +154,40 @@ def test_bloat_removal_enabled_by_default():
     paths = [c.text for c in root.findall(".//u:Path", NS)]
     assert any("Panther\\unattend.xml" in p for p in paths)
     assert any("BloatRemoval.ps1" in p for p in paths)
+    # Specialize registers and fires a background SYSTEM task (never blocks
+    # setup synchronously).
+    assert any('schtasks /create /f /tn "Auto11-BloatRemoval"' in p for p in paths)
+    assert any('/ru SYSTEM' in p and '/rl HIGHEST' in p for p in paths)
+    assert any("schtasks /run /tn \"Auto11-BloatRemoval\"" in p for p in paths)
     # First logon re-runs the removal before winget installs.
     descriptions = [c.findtext("u:Description", namespaces=NS)
                     for c in root.findall(".//u:SynchronousCommand", NS)]
     assert any("bloat" in d for d in descriptions if d)
+
+
+def test_bloat_removal_runs_as_background_scheduled_task():
+    """The specialize phase must not run the removal synchronously (it would
+    block Windows Setup at 'Installing ...%'); it only registers and fires a
+    SYSTEM scheduled task."""
+    root = ET.fromstring(build())
+    specialize_paths = [c.text or "" for c in
+                        root.findall(".//u:settings[@pass='specialize']//u:Path", NS)]
+    run_commands = [p for p in specialize_paths
+                    if "BloatRemoval.ps1" in p and "schtasks" not in p]
+    assert not run_commands, (
+        "BloatRemoval.ps1 must not be executed synchronously during specialize"
+    )
+
+
+def test_bloat_removal_task_deletes_itself():
+    from auto11.unattend import _bloat_removal_script
+
+    script = _bloat_removal_script()
+    assert "schtasks /delete /tn 'Auto11-BloatRemoval' /f" in script
+    # The OneDrive uninstaller must never hang setup: capped wait + kill.
+    assert "WaitForExit(180000)" in script
+    assert "Stop-Process -Id $oneDriveProc.Id -Force" in script
+    assert "-Wait | Out-Null" not in script
 
 
 def test_bloat_removal_disabled_leaves_stock_windows():

@@ -34,7 +34,8 @@ Auto11 is a small GUI app for **Windows and Linux** that:
    BIOS + UEFI) — handy for VMs or for burning/flashing later (Linux only).
 
 Windows itself stays stock apart from the removed bloat apps — Auto11 does **not** modify
-image components. The removal runs as a PowerShell script during specialize and again at
+image components. The removal runs as a **background SYSTEM scheduled task** so it never
+blocks or slows down Windows Setup, then runs once more at
 first logon; it logs everything to `C:\ProgramData\Auto11\Logs\BloatRemoval.log` on the
 installed PC. Note that the Winhance default list includes the **Microsoft Store**, Camera,
 Paint and Photos — untick the switch in Auto11 if you would rather keep those.
@@ -112,8 +113,13 @@ apps, and Windows is fully usable either way.
 With the **Remove Windows bloat apps** switch on (default), the answer file embeds a
 PowerShell script — carried inside the `autounattend.xml` and extracted during setup, the
 same proven mechanism [UnattendedWinstall](https://github.com/memstechtips/UnattendedWinstall)
-uses — which removes the selected bloat while Windows is finishing setup, and runs once
-more at first logon to catch apps the Store re-installs.
+uses. To keep Windows Setup's progress bar moving, the script is **not** run synchronously
+during setup (running dozens of Appx removals there can stall the "Installing …%" screen
+for a very long time). Instead, during the specialize pass Auto11 registers a one-shot
+**scheduled task running as SYSTEM** and fires it immediately: the removal happens in the
+background while setup finishes, with full elevation, and runs once more at first logon
+to catch apps the Store re-installs. After its run the task deletes itself, so apps you
+reinstall later stay installed.
 
 By default it removes the full Winhance-style list: 44 Appx packages plus **OneDrive**
 (dedicated uninstaller + cleanup, like Winhance/UnattendedWinstall's OneDriveRemoval —

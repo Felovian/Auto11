@@ -199,7 +199,14 @@ foreach ($oneDriveKey in $oneDriveUninstallKeys) {
             $oneDriveCommand = $matches[1].Trim()
             Write-Log "OneDrive uninstaller: $oneDriveCommand"
             if ($oneDriveCommand -match '^"([^"]+)"(.*)') {
-                Start-Process -FilePath $matches[1] -ArgumentList $matches[2].Trim() -WindowStyle Hidden -Wait | Out-Null
+                $oneDriveProc = Start-Process -FilePath $matches[1] -ArgumentList $matches[2].Trim() -WindowStyle Hidden -PassThru
+                # Never wait forever: if the uninstaller stalls (hidden dialog),
+                # kill it after 3 minutes and move on to the cleanup steps.
+                $null = $oneDriveProc.WaitForExit(180000)
+                if (-not $oneDriveProc.HasExited) {
+                    Write-Log 'OneDrive uninstaller timed out; killing it'
+                    Stop-Process -Id $oneDriveProc.Id -Force -ErrorAction SilentlyContinue
+                }
             } else {
                 cmd.exe /c $oneDriveCommand 2>&1 | Out-Null
             }
@@ -214,7 +221,12 @@ foreach ($oneDriveSetup in @(
 )) {
     if (Test-Path $oneDriveSetup) {
         Write-Log "Running OneDrive uninstaller: $oneDriveSetup /uninstall"
-        Start-Process -FilePath $oneDriveSetup -ArgumentList '/uninstall' -WindowStyle Hidden -Wait | Out-Null
+        $oneDriveProc = Start-Process -FilePath $oneDriveSetup -ArgumentList '/uninstall' -WindowStyle Hidden -PassThru
+        $null = $oneDriveProc.WaitForExit(180000)
+        if (-not $oneDriveProc.HasExited) {
+            Write-Log 'OneDrive uninstaller timed out; killing it'
+            Stop-Process -Id $oneDriveProc.Id -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 Stop-Process -Name 'OneDrive' -Force -ErrorAction SilentlyContinue
@@ -342,6 +354,9 @@ foreach ($feature in $features) {{
 
 {onedrive_block}
 Write-Log 'Bloat removal finished.'
+# One-shot: remove the scheduled task so future logons are untouched (apps
+# the user reinstalls later stay installed).
+schtasks /delete /tn 'Auto11-BloatRemoval' /f 2>$null
 """
 
 
@@ -373,8 +388,13 @@ def _specialize_block() -> str:
         </RunSynchronousCommand>
         <RunSynchronousCommand wcm:action="add">
           <Order>2</Order>
-          <Description>Remove Windows bloat apps (Winhance default list)</Description>
-          <Path>powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "C:\\ProgramData\\Auto11\\Scripts\\BloatRemoval.ps1"</Path>
+          <Description>Register Auto11 bloat removal as a SYSTEM task (does not block setup)</Description>
+          <Path>schtasks /create /f /tn "Auto11-BloatRemoval" /tr "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\ProgramData\\Auto11\\Scripts\\BloatRemoval.ps1" /sc onlogon /ru SYSTEM /rl HIGHEST</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>3</Order>
+          <Description>Start Auto11 bloat removal in the background</Description>
+          <Path>schtasks /run /tn "Auto11-BloatRemoval"</Path>
         </RunSynchronousCommand>
       </RunSynchronous>
     </component>
