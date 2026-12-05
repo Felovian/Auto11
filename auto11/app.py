@@ -120,6 +120,12 @@ class Auto11App(ctk.CTk):
         self._skip_privacy.select()
         self._skip_privacy.pack(anchor="w", padx=12, pady=2)
 
+        self._remove_bloat = ctk.CTkSwitch(
+            frame, text="Remove Windows bloat apps (Winhance-style)", onvalue=True, offvalue=False
+        )
+        self._remove_bloat.select()
+        self._remove_bloat.pack(anchor="w", padx=12, pady=2)
+
         creds = ctk.CTkFrame(frame, fg_color="transparent")
         creds.pack(fill="x", padx=12, pady=(4, 2))
         ctk.CTkLabel(creds, text="Local account:", width=110, anchor="w").grid(row=0, column=0)
@@ -380,6 +386,7 @@ class Auto11App(ctk.CTk):
             skip_privacy_questions=bool(self._skip_privacy.get()),
             product_key=self._product_key.get().strip(),
             winget_apps=APP_PRESETS.get(self._app_preset.get(), ()),
+            remove_bloat=bool(self._remove_bloat.get()),
         )
 
     def _ensure_iso_path(self) -> str:

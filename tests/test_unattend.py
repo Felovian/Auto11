@@ -50,7 +50,9 @@ def test_bypass_checks_toggle():
     assert any("BypassRAMCheck" in p for p in paths)
     assert any("MoSetup" in p for p in paths)
 
-    root_without = ET.fromstring(build(bypass_hardware_checks=False))
+    root_without = ET.fromstring(
+        build(bypass_hardware_checks=False, remove_bloat=False)
+    )
     assert root_without.findall(".//u:Path", NS) == []
 
 
@@ -82,7 +84,7 @@ def test_special_chars_escaped():
 
 def test_winget_apps_become_first_logon_commands_in_oobe_component():
     apps = ("Valve.Steam", "7zip.7zip")
-    root = ET.fromstring(build(winget_apps=apps))
+    root = ET.fromstring(build(winget_apps=apps, remove_bloat=False))
     shell_setup = root.find(
         ".//u:settings[@pass='oobeSystem']/u:component[@name='Microsoft-Windows-Shell-Setup']",
         NS,
@@ -101,9 +103,23 @@ def test_winget_apps_become_first_logon_commands_in_oobe_component():
 
 
 def test_no_apps_means_no_first_logon_commands():
-    root = ET.fromstring(build())
-    assert root.find(".//u:FirstLogonCommands", NS) is None
-    assert ET.fromstring(build(winget_apps=())).find(".//u:FirstLogonCommands", NS) is None
+    # Without bloat removal and with no preset, there is nothing at first logon.
+    assert (
+        ET.fromstring(build(remove_bloat=False)).find(".//u:FirstLogonCommands", NS)
+        is None
+    )
+    assert (
+        ET.fromstring(build(remove_bloat=False, winget_apps=())).find(
+            ".//u:FirstLogonCommands", NS
+        )
+        is None
+    )
+    # With bloat removal (default) there is exactly the re-run command.
+    block = ET.fromstring(build()).find(".//u:FirstLogonCommands", NS)
+    assert block is not None
+    commands = block.findall("u:SynchronousCommand", NS)
+    assert len(commands) == 1
+    assert "BloatRemoval.ps1" in commands[0].findtext("u:CommandLine", namespaces=NS)
 
 
 def test_invalid_winget_app_id_raises():
@@ -115,3 +131,64 @@ def test_all_preset_app_ids_are_valid_winget_ids():
     for apps in APP_PRESETS.values():
         for app_id in apps:
             assert WINGET_ID.match(app_id), app_id
+
+
+# --- Winhance-style bloat removal -------------------------------------------
+
+BLOAT_NS = {"a11": "urn:auto11:unattend"}
+
+
+def test_bloat_removal_enabled_by_default():
+    xml = build()
+    root = ET.fromstring(xml)
+    extensions = root.find("a11:Extensions", BLOAT_NS)
+    assert extensions is not None
+    file_el = extensions.find("a11:File", BLOAT_NS)
+    assert file_el is not None
+    assert file_el.get("path") == r"C:\ProgramData\Auto11\Scripts\BloatRemoval.ps1"
+    assert "Microsoft.WindowsStore" in file_el.text
+    assert "Microsoft.GamingApp" in file_el.text
+    assert "Remove-AppxProvisionedPackage" in file_el.text
+    assert "Recall" in file_el.text
+    # Specialize pass extracts and runs the script.
+    paths = [c.text for c in root.findall(".//u:Path", NS)]
+    assert any("Panther\\unattend.xml" in p for p in paths)
+    assert any("BloatRemoval.ps1" in p for p in paths)
+    # First logon re-runs the removal before winget installs.
+    descriptions = [c.findtext("u:Description", namespaces=NS)
+                    for c in root.findall(".//u:SynchronousCommand", NS)]
+    assert any("bloat" in d for d in descriptions if d)
+
+
+def test_bloat_removal_disabled_leaves_stock_windows():
+    xml = build(remove_bloat=False)
+    root = ET.fromstring(xml)
+    assert root.find("a11:Extensions", BLOAT_NS) is None
+    assert root.find(".//u:settings[@pass='specialize']", NS) is None
+    assert "Microsoft.WindowsStore" not in xml
+
+
+def test_bloat_removal_script_is_cdata_safe_and_complete():
+    from auto11.unattend import (
+        BLOAT_CAPABILITIES,
+        BLOAT_FEATURES,
+        BLOAT_PACKAGES,
+        _bloat_removal_script,
+    )
+
+    script = _bloat_removal_script()
+    assert "]]>" not in script
+    for package in BLOAT_PACKAGES:
+        assert f"'{package}'" in script
+    for capability in BLOAT_CAPABILITIES:
+        assert f"'{capability}'" in script
+    for feature in BLOAT_FEATURES:
+        assert f"'{feature}'" in script
+
+
+def test_extract_script_renders_single_braces():
+    from auto11.unattend import _extract_script
+
+    script = _extract_script()
+    assert "{{" not in script and "}}" not in script
+    assert "foreach( $file in $Document.unattend.Extensions.File ) {" in script

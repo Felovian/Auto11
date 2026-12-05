@@ -21,14 +21,23 @@ Auto11 is a small GUI app for **Windows and Linux** that:
    - Bypasses TPM / Secure Boot / RAM hardware checks
    - Hides the EULA, OEM registration and online-account OOBE screens
    - Declines optional data-sharing settings during OOBE
+   - **Removes Windows bloat apps** during setup (toggle, on by default) using the same
+     default removal list as [Winhance](https://github.com/memstechtips/Winhance) /
+     [UnattendedWinstall](https://github.com/memstechtips/UnattendedWinstall): 43 Appx
+     packages (Bing apps, Copilot, Teams, Skype, Xbox suite, Solitaire, Phone Link,
+     Dev Home, Clipchamp, OneNote, Microsoft Store, Camera, Paint, Photos, ...), 5 legacy
+     capabilities and the Recall feature
    - Uses a generic installer product key so no key is required to install
    - Optionally installs an app preset after first login via winget: **Minimal**
      (nothing), **Gaming**, **Student** or **Creative**
 5. Can also save the modified image as a **bootable ISO** (`Win11_auto11_modified.iso`,
    BIOS + UEFI) — handy for VMs or for burning/flashing later (Linux only).
 
-Everything after setup stays stock — Auto11 does **not** remove or modify components in the
-image itself.
+Windows itself stays stock apart from the removed bloat apps — Auto11 does **not** modify
+image components. The removal runs as a PowerShell script during specialize and again at
+first logon; it logs everything to `C:\ProgramData\Auto11\Logs\BloatRemoval.log` on the
+installed PC. Note that the Winhance default list includes the **Microsoft Store**, Camera,
+Paint and Photos — untick the switch in Auto11 if you would rather keep those.
 
 > **USB stick size:** the current ISO is ~8.4 GB, so use a **16 GB or larger** stick.
 > On Linux any size works (no 32 GB cap); on Windows the stick must be 16–32 GB because
@@ -90,6 +99,22 @@ ISO, and the apps come from winget's official package sources:
 The target PC needs **internet access at first login** for the winget installs. Each app
 installs independently — a failed or missing package never blocks the setup or the other
 apps, and Windows is fully usable either way.
+
+## Windows bloat removal
+
+With the **Remove Windows bloat apps** switch on (default), the answer file embeds a
+PowerShell script — carried inside the `autounattend.xml` and extracted during setup, the
+same proven mechanism [UnattendedWinstall](https://github.com/memstechtips/UnattendedWinstall)
+uses — which removes the Winhance-style default bloat list while Windows is finishing
+setup, and runs once more at first logon to catch apps the Store re-installs.
+
+- Removed: 43 Appx packages (see `BLOAT_PACKAGES` in `auto11/unattend.py`), the WordPad /
+  Quick Assist / Steps Recorder / PowerShell ISE / legacy Paint capabilities, and Recall
+- Kept: Calculator, Notepad, Terminal, Snipping Tool, Edge, winget / App Installer
+- Everything is logged to `C:\ProgramData\Auto11\Logs\BloatRemoval.log`
+- Removed apps can be reinstalled later from
+  [Winhance](https://github.com/memstechtips/Winhance)'s Feature Restoration or the Store
+  (if you kept it — the Winhance default list removes it)
 
 ## Save a modified ISO
 
