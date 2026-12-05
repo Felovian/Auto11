@@ -4,31 +4,37 @@ from auto11.iso_build import (
     IsoBuildOptions,
     PlatformError,
     find_boot_image,
+    mkisofs_argv,
     required_free_bytes,
-    xorriso_argv,
 )
 
 
-def test_xorriso_argv_builds_eltorito_bios_and_uefi_command():
-    argv = xorriso_argv(
+def test_mkisofs_argv_builds_eltorito_bios_and_uefi_command():
+    argv = mkisofs_argv(
+        "mkisofs",
         "/tmp/staging",
         "/home/user/Downloads/Win11_auto11_modified.iso",
         "AUTO11_WIN11",
         "boot/etfsboot.com",
         "efi/microsoft/boot/efisys.bin",
     )
-    assert argv[:2] == ["xorriso", "-as"]
+    assert argv[0] == "mkisofs"
     assert argv[argv.index("-o") + 1] == "/home/user/Downloads/Win11_auto11_modified.iso"
     assert argv[argv.index("-V") + 1] == "AUTO11_WIN11"
+    # Dual El Torito: BIOS via etfsboot.com, UEFI via efisys.bin.
+    assert argv.count("-b") == 2
     assert argv[argv.index("-b") + 1] == "boot/etfsboot.com"
-    assert argv[argv.index("-e") + 1] == "efi/microsoft/boot/efisys.bin"
     assert "-eltorito-alt-boot" in argv
+    assert "-eltorito-platform" in argv
+    assert argv[argv.index("-eltorito-platform") + 1] == "efi"
     assert argv.count("-no-emul-boot") == 2
+    assert "-boot-load-seg" in argv
     assert "-boot-load-size" in argv
-    # -f is required so xorriso follows the symlink staging overlay; the
-    # single-dash -no-emul-toc is not a valid xorrisofs option (xorriso 1.5.8).
+    # -udf is essential: Windows' boot code (CDBOOT) and UEFI firmware both
+    # expect UDF structures, which xorriso cannot write.
+    assert "-udf" in argv
+    # -f follows the symlink staging overlay.
     assert "-f" in argv
-    assert "-no-emul-toc" not in argv
     # No -l: the BIOS boot code (etfsboot/CDBOOT) looks for \BOOTMGR
     # case-sensitively in the plain ISO9660 namespace, so names must be
     # uppercase there. Rock Ridge and Joliet keep the exact names.

@@ -2,10 +2,11 @@
 
 The generated ISO contains the same modifications as the USB stick:
 all original ISO files, the install image split into .swm chunks when needed,
-and the generated autounattend.xml. The boot catalog is rebuilt with xorriso
-using El Torito for both BIOS (boot/etfsboot.com) and UEFI
-(efi/microsoft/boot/efisys.bin), so the result boots everywhere the original
-ISO does.
+and the generated autounattend.xml. The image is written with mkisofs
+(cdrtools; genisoimage also works) including UDF structures — Windows' boot
+code requires UDF, which xorriso cannot write — and El Torito entries for
+both BIOS (boot/etfsboot.com) and UEFI (efi/microsoft/boot/efisys.bin), so
+the result boots everywhere the original ISO does.
 """
 
 from __future__ import annotations
@@ -34,27 +35,33 @@ class IsoBuildOptions:
     owner_gid: int | None = None
 
 
-def xorriso_argv(
+def mkisofs_argv(
+    tool: str,
     staging_dir: str,
     destination: str,
     volume_label: str,
     bios_image: str,
     efi_image: str,
 ) -> list[str]:
-    """Arguments for xorriso's mkisofs emulation; boot image paths are relative
-    to the source tree root (staging_dir). -f makes xorriso follow the
-    symlinks used by the disk-friendly staging overlay (a documented xorrisofs
-    option; note the emulated-TOC flag is --emul-toc and stays off by default).
+    """Arguments for mkisofs/genisoimage; boot image paths are relative to the
+    source tree root (staging_dir).
 
-    Deliberately no -l: the BIOS boot code (etfsboot.com/CDBOOT) searches the
-    plain ISO9660 namespace case-sensitively for \BOOTMGR, so those names must
-    stay uppercase. Rock Ridge (-r) and Joliet (-J) keep the exact names for
-    everything else."""
+    - -udf is essential: Windows' boot code (etfsboot.com/CDBOOT) and UEFI
+      firmware both expect the UDF structures found in Microsoft's ISOs, and
+      xorriso cannot write them.
+    - -f follows the symlinks used by the disk-friendly staging overlay.
+    - Deliberately no -l: the BIOS boot code searches the plain ISO9660
+      namespace case-sensitively for \BOOTMGR, so those names must stay
+      uppercase. Rock Ridge (-r) and Joliet (-J) keep the exact names for
+      everything else.
+    - Dual El Torito entries: BIOS via etfsboot.com, UEFI via efisys.bin
+      (-eltorito-platform efi), matching Microsoft's own ISO layout.
+    """
     return [
-        "xorriso", "-as", "mkisofs",
-        "-r", "-J", "-joliet-long", "-iso-level", "3", "-f",
-        "-b", bios_image, "-no-emul-boot", "-boot-load-size", "8",
-        "-eltorito-alt-boot", "-e", efi_image, "-no-emul-boot",
+        tool,
+        "-no-emul-boot", "-b", bios_image, "-boot-load-seg", "0", "-boot-load-size", "8",
+        "-eltorito-alt-boot", "-eltorito-platform", "efi", "-no-emul-boot", "-b", efi_image,
+        "-iso-level", "3", "-udf", "-r", "-J", "-joliet-long", "-D", "-f",
         "-V", volume_label,
         "-o", destination,
         staging_dir,

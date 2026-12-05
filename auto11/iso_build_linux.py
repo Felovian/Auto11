@@ -1,10 +1,11 @@
 """Linux backend: build the bootable modified ISO (runs as root).
 
-Requires: xorriso, wimlib (Arch/CachyOS: sudo pacman -S xorriso wimlib).
+Requires: mkisofs (cdrtools) or genisoimage, and wimlib
+(Arch/CachyOS: sudo pacman -S cdrtools wimlib).
 
 Disk-friendly staging: instead of copying the whole ISO, the staging tree
 contains *symlinks* into the mounted source ISO; only the split .swm chunks
-and the generated autounattend.xml are real files. xorriso follows the
+and the generated autounattend.xml are real files. mkisofs follows the
 symlinks (-f), so peak disk usage is roughly the output ISO size plus the
 split chunks instead of double the ISO.
 """
@@ -12,7 +13,6 @@ split chunks instead of double the ISO.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import time
@@ -33,18 +33,18 @@ from .iso_build import (
     IsoBuildOptions,
     ensure_free_space,
     find_boot_image,
+    mkisofs_argv,
     resolve_owner,
-    xorriso_argv,
 )
-
-PERCENT = re.compile(r"([\d.]+)\s*%")
 
 WIM_LIMIT = 3800 * 1024 * 1024
 
 
 def _check_tools() -> None:
-    if shutil.which("xorriso") is None:
-        raise FlashError("xorriso not found; install it with: sudo pacman -S xorriso")
+    if shutil.which("mkisofs") is None and shutil.which("genisoimage") is None:
+        raise FlashError(
+            "mkisofs not found; install it with: sudo pacman -S cdrtools"
+        )
     if shutil.which("wimlib-imagex") is None:
         raise FlashError("wimlib-imagex not found; install it with: sudo pacman -S wimlib")
 
@@ -115,17 +115,21 @@ def install_image_bytes(
         progress(done, done)
 
 
-def _run_xorriso_progress(
+def _run_mkisofs_progress(
     command: list[str],
     log: LogCallback,
     progress: ProgressCallback,
     low: float,
     high: float,
+    destination: str,
+    expected_bytes: int,
 ) -> None:
-    """Run xorriso, streaming its "NN.NN% done" updates into the progress bar.
+    """Run mkisofs, reporting progress from the size of the output file.
 
-    Falls back gracefully: if xorriso never prints percentages the bar simply
-    holds at ``low`` until the command finishes.
+    mkisofs/genisoimage do not print percentages, but the destination file
+    grows steadily, so poll it every 0.5 s while the process runs. Progress
+    falls back gracefully: if the file never grows the bar simply holds at
+    ``low`` until the command finishes.
     """
     log(f"> {' '.join(command)}")
     process = subprocess.Popen(
@@ -135,34 +139,21 @@ def _run_xorriso_progress(
         text=True,
         errors="replace",
     )
+    span = high - low
+    while process.poll() is None:
+        try:
+            size = os.path.getsize(destination)
+        except OSError:
+            size = 0
+        if expected_bytes > 0 and span > 0:
+            fraction = min(size / expected_bytes, 1.0)
+            progress(low + span * fraction, 1.0)
+        time.sleep(0.5)
     assert process.stdout is not None
-    buffer = ""
-
-    def handle(line: str) -> None:
-        match = PERCENT.search(line)
-        if match:
-            try:
-                fraction = min(float(match.group(1)) / 100.0, 1.0)
-            except ValueError:
-                fraction = None
-            if fraction is not None:
-                progress(low + (high - low) * fraction, 1.0)
-                return
-        log(f"  {line}")
-
-    while True:
-        char = process.stdout.read(1)
-        if not char:
-            break
-        if char in "\r\n":
-            line = buffer.strip()
-            buffer = ""
-            if line:
-                handle(line)
-        else:
-            buffer += char
-    if buffer.strip():
-        handle(buffer.strip())
+    for line in process.stdout:
+        line = line.strip()
+        if line:
+            log(f"  {line}")
     process.wait()
     if process.returncode != 0:
         raise FlashError(f"Command failed (exit {process.returncode}): {' '.join(command)}")
@@ -217,13 +208,22 @@ def build(options: IsoBuildOptions, log: LogCallback, progress: ProgressCallback
                 "Boot images (etfsboot.com / efisys.bin) not found in the source ISO"
             )
 
-        log("Creating bootable ISO with xorriso (this can take a while)...")
-        _run_xorriso_progress(
-            xorriso_argv(staging, destination, ISO_VOLUME_LABEL, bios_image, efi_image),
+        tool = shutil.which("mkisofs") or shutil.which("genisoimage")
+        if tool is None:
+            raise FlashError(
+                "mkisofs not found; install it with: sudo pacman -S cdrtools"
+            )
+        log("Creating bootable ISO with mkisofs (this can take a while)...")
+        _run_mkisofs_progress(
+            mkisofs_argv(
+                tool, staging, destination, ISO_VOLUME_LABEL, bios_image, efi_image
+            ),
             log,
             progress,
             0.65,
             0.95,
+            destination,
+            os.path.getsize(options.iso_path),
         )
     finally:
         if iso_mount:

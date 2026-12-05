@@ -128,12 +128,15 @@ def test_generate_iso_script_contains_pipeline():
     assert script.startswith("#!/usr/bin/env bash")
     assert 'ISO="/home/user/Downloads/Win11_auto11.iso"' in script
     assert 'DEST="/home/user/Downloads/Win11_auto11_modified.iso"' in script
-    assert "xorriso -as mkisofs" in script
+    assert "MKISOFS=" in script
     assert "-eltorito-alt-boot" in script
+    assert "-eltorito-platform efi" in script
+    assert "-udf" in script
     assert "-iname efisys.bin" in script
     assert "wimlib-imagex split" in script
     assert "ln -s \"$SRC_ENTRY\"" in script
-    assert "-iso-level 3 -f" in script
+    assert "-iso-level 3 -udf" in script
+    assert "xorriso" not in script
     assert "-no-emul-toc" not in script
     # No -l: CDBOOT searches for \BOOTMGR case-sensitively in plain ISO9660.
     assert "-joliet-long -l" not in script
@@ -229,39 +232,55 @@ def test_run_script_parses_progress_lines(monkeypatch):
     assert calls == [(250.0, 1000.0)]
 
 
-def test_xorriso_progress_streaming(monkeypatch):
+def test_mkisofs_progress_polls_destination_size(monkeypatch):
     from auto11 import iso_build_linux
 
     calls = []
 
-    class FakeStdout:
-        def __init__(self, text):
-            self._chars = iter(text)
-
-        def read(self, _n=1):
-            try:
-                return next(self._chars)
-            except StopIteration:
-                return ""
-
     class FakeProcess:
         returncode = 0
 
-        def __init__(self, text):
-            self.stdout = FakeStdout(text)
+        def __init__(self):
+            self._polls = iter([None, None])
+            self.stdout = iter(["mkisofs: done\n"])
+
+        def poll(self):
+            try:
+                return next(self._polls)
+            except StopIteration:
+                return 0
+
+        def __iter__(self):
+            return iter(self.stdout)
 
         def wait(self):
             return 0
 
-    stream = "  10.00% done\r  50.00% done\r 100.00% done\nxorriso: done\n"
-    monkeypatch.setattr(iso_build_linux.subprocess, "Popen", lambda *a, **k: FakeProcess(stream))
-    iso_build_linux._run_xorriso_progress(
-        ["xorriso"], lambda m: calls.append(("log", m)), lambda d, t: calls.append(("prog", d, t)), 0.65, 0.95
+    fake_process = FakeProcess()
+    monkeypatch.setattr(
+        iso_build_linux.subprocess, "Popen", lambda *a, **k: fake_process
+    )
+    sizes = iter([100, 200, 400])
+    monkeypatch.setattr(
+        iso_build_linux.os.path,
+        "getsize",
+        lambda _path: next(sizes, 400),
+    )
+    monkeypatch.setattr(iso_build_linux.time, "sleep", lambda _s: None)
+
+    iso_build_linux._run_mkisofs_progress(
+        ["mkisofs"],
+        lambda m: calls.append(("log", m)),
+        lambda d, t: calls.append(("prog", d, t)),
+        0.65,
+        0.95,
+        "/tmp/out.iso",
+        400,
     )
     percents = [entry[1] for entry in calls if entry[0] == "prog" and len(entry) == 3]
-    # 10% -> 0.68, 50% -> 0.80, 100% -> 0.95
-    assert percents == [0.68, 0.80, 0.95]
-    assert ("log", "  xorriso: done") in calls
+    # size 100/400 -> 0.725, size 200/400 -> 0.80 (0.65 + 0.30 * fraction)
+    assert percents == [0.725, 0.80]
+    assert ("log", "  mkisofs: done") in calls
 
 
 def test_run_iso_script_fills_in_owner(monkeypatch):

@@ -49,7 +49,7 @@ cache hits and finish in seconds.
 You also need the flash tools on the **host** (CachyOS/Arch):
 
 ```bash
-sudo pacman -S --needed wimlib dosfstools parted util-linux xorriso
+sudo pacman -S --needed wimlib dosfstools parted util-linux cdrtools
 ```
 
 ### How it works inside the sandbox
@@ -102,13 +102,13 @@ El Torito entries for both BIOS and UEFI.
 - Needs roughly **ISO size + 2 GB of free disk space** in `~/Downloads` (~10 GB for the
   ~8.4 GB Windows ISO) and takes a few minutes — the staging step symlinks the unchanged
   files instead of copying them
-- Requires `xorriso` and `wimlib` on the host (Linux only for now)
+- Requires `mkisofs` (cdrtools) and `wimlib` on the host (Linux only for now)
 - Windows setup treats it exactly like the original ISO, but unattended
 
 ## Linux (CachyOS / Arch) without Flatpak
 
 ```bash
-sudo pacman -S --needed python python-pip tk wimlib dosfstools parted util-linux
+sudo pacman -S --needed python python-pip tk wimlib dosfstools parted util-linux cdrtools
 python -m pip install -r requirements.txt
 sudo -E python main.py        # the app asks for pkexec elevation if you forget
 ```
@@ -153,7 +153,7 @@ auto11/unattend.py          autounattend.xml generation
 auto11/flash.py             shared types + platform dispatch
 auto11/flash_windows.py     Windows flashing (robocopy + wimlib)
 auto11/flash_linux.py       Linux flashing (lsblk/parted/mkfs.vfat + wimlib)
-auto11/iso_build.py         Modified-ISO building (xorriso El Torito BIOS + UEFI)
+auto11/iso_build.py         Modified-ISO building (mkisofs + UDF, El Torito BIOS + UEFI)
 auto11/iso_build_linux.py   Modified-ISO building, local root backend
 auto11/flatpak_support.py   Flatpak sandbox handling (host-side flash/ISO scripts)
 com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
@@ -162,7 +162,7 @@ com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
 ## Notes
 
 - Live progress: the status line shows a percentage during downloads, USB flashing and ISO
-  building (file-copy bytes, `wimlib` split growth and `xorriso` output are all tracked).
+  building (file-copy bytes, `wimlib` split growth and the growing ISO file are all tracked).
 - **Details** toggle (next to the progress bar) reveals a full live log of every command and
   milestone; **Copy log** puts it on the clipboard for bug reports, and it opens automatically
   whenever an error occurs.

@@ -2,7 +2,7 @@
 
 A Flatpak sandbox cannot mount filesystems or write block devices, so inside
 Flatpak the GUI generates a self-contained script (standard host tools:
-parted, mkfs.vfat, wimlib-imagex, xorriso) and executes it with:
+parted, mkfs.vfat, wimlib-imagex, mkisofs) and executes it with:
 
     flatpak-spawn --host pkexec bash <script>
 
@@ -280,12 +280,17 @@ VOL="AUTO11_WIN11"
 UID_="{uid}"
 GID_="{gid}"
 
-for tool in mount umount stat du ln xorriso wimlib-imagex; do
+for tool in mount umount stat du ln wimlib-imagex; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "ERROR: required tool '$tool' not found on the host (Arch/CachyOS: sudo pacman -S xorriso wimlib)"
+    echo "ERROR: required tool '$tool' not found on the host (Arch/CachyOS: sudo pacman -S cdrtools wimlib)"
     exit 3
   fi
 done
+MKISOFS="$(command -v mkisofs || command -v genisoimage || true)"
+if [ -z "$MKISOFS" ]; then
+  echo "ERROR: mkisofs not found on the host (Arch/CachyOS: sudo pacman -S cdrtools)"
+  exit 3
+fi
 
 if [ ! -f "$ISO" ]; then
   echo "ERROR: ISO $ISO does not exist on the host"
@@ -351,7 +356,7 @@ echo "Mounting source ISO..."
 mount -o loop,ro "$ISO" "$ISO_MNT"
 
 # Disk-friendly staging: symlink everything except the install image, so the
-# only real data written before xorriso runs is the split .swm chunks. This
+# only real data written before mkisofs runs is the split .swm chunks. This
 # roughly halves the peak disk usage compared to a full staging copy.
 WIM_SIZE=0
 if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.wim"); fi
@@ -418,13 +423,15 @@ fi
 BIOS_REL="${{BIOS_IMG#"$ISO_MNT"/}}"
 EFI_REL="${{EFI_IMG#"$ISO_MNT"/}}"
 
-echo "Creating bootable ISO with xorriso (this can take a while)..."
-# xorriso follows the staging symlinks (-f) while the ISO stays mounted.
-# The destination file grows as xorriso writes; poll it across 65%..95%.
+echo "Creating bootable ISO with mkisofs (this can take a while)..."
+# mkisofs follows the staging symlinks (-f) while the ISO stays mounted.
+# -udf is essential: Windows' boot code (CDBOOT) and UEFI firmware both need
+# the UDF structures Microsoft's ISOs carry.
+# The destination file grows as mkisofs writes; poll it across 65%..95%.
 start_progress_file 650 950 "$DEST" "$ISO_SIZE"
-xorriso -as mkisofs -r -J -joliet-long -iso-level 3 -f \\
-  -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
-  -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
+"$MKISOFS" -no-emul-boot -b "$BIOS_REL" -boot-load-seg 0 -boot-load-size 8 \\
+  -eltorito-alt-boot -eltorito-platform efi -no-emul-boot -b "$EFI_REL" \\
+  -iso-level 3 -udf -r -J -joliet-long -D -f \\
   -V "$VOL" -o "$DEST" "$STAGING"
 stop_progress
 echo "PROGRESS 970 1000"
