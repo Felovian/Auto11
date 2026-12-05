@@ -51,7 +51,7 @@ def mkisofs_argv(
       xorriso cannot write them.
     - -f follows the symlinks used by the disk-friendly staging overlay.
     - Deliberately no -l: the BIOS boot code searches the plain ISO9660
-      namespace case-sensitively for \BOOTMGR, so those names must stay
+      namespace case-sensitively for \\BOOTMGR, so those names must stay
       uppercase. Rock Ridge (-r) and Joliet (-J) keep the exact names for
       everything else.
     - Dual El Torito entries: BIOS via etfsboot.com, UEFI via efisys.bin
