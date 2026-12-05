@@ -56,6 +56,10 @@ WINDOWS_APPS: tuple[tuple[str, str], ...] = (
     ("Copilot Provider", "Microsoft.Windows.Ai.Copilot.Provider"),
     ("Copilot (legacy package)", "Microsoft.Copilot_8wekyb3d8bbwe"),
     ("OneNote", "Microsoft.Office.OneNote"),
+    # OneDrive is not a plain Appx package — the desktop client installs
+    # per-user/system via OneDriveSetup.exe. The removal script handles this
+    # id specially (dedicated uninstaller + cleanup section).
+    ("OneDrive", "OneDrive"),
 )
 
 # (display name, Windows capability name)
@@ -72,13 +76,17 @@ WINDOWS_FEATURES: tuple[tuple[str, str], ...] = (
     ("Recall (AI)", "Recall"),
 )
 
-# Ids removed when the user has not customized the selection. These mirror
-# unattend.BLOAT_PACKAGES / BLOAT_CAPABILITIES / BLOAT_FEATURES.
+# Ids removed when the user has not customized the selection: the full
+# catalog (BLOAT_PACKAGES plus OneDrive, capabilities and features).
 DEFAULT_SELECTION: tuple[str, ...] = tuple(
     app_id for _name, app_id in WINDOWS_APPS
 ) + tuple(cap_id for _name, cap_id in WINDOWS_CAPABILITIES) + tuple(
     feat_id for _name, feat_id in WINDOWS_FEATURES
 )
+
+ONEDRIVE_ID = "OneDrive"
+# The Appx sync component that ships alongside the desktop client.
+ONEDRIVE_APPX_ID = "Microsoft.OneDriveSync"
 
 GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Windows Apps", WINDOWS_APPS),

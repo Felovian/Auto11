@@ -20,10 +20,14 @@ from auto11.windows_apps import (
 
 def test_default_selection_matches_bloat_constants():
     packages, capabilities, features = split_selection(None)
-    assert packages == BLOAT_PACKAGES
+    # WINDOWS_APPS includes OneDrive (special removal), so the default
+    # package list is BLOAT_PACKAGES + OneDrive.
+    assert packages == BLOAT_PACKAGES + ("OneDrive",)
     assert capabilities == BLOAT_CAPABILITIES
     assert features == BLOAT_FEATURES
-    assert DEFAULT_SELECTION == BLOAT_PACKAGES + BLOAT_CAPABILITIES + BLOAT_FEATURES
+    assert DEFAULT_SELECTION == (
+        BLOAT_PACKAGES + ("OneDrive",) + BLOAT_CAPABILITIES + BLOAT_FEATURES
+    )
 
 
 def test_catalog_ids_are_unique_across_groups():
@@ -72,9 +76,43 @@ def test_removal_script_with_custom_selection():
 
 def test_describe_selection_summary():
     assert "Nothing selected" in describe_selection(())
-    assert "50 built-in item(s)" in describe_selection(None)
+    assert "51 built-in item(s)" in describe_selection(None)
     text = describe_selection(("Microsoft.WindowsStore",))
     assert "1 built-in item(s)" in text and "1 apps" in text
+
+
+def test_default_script_removes_onedrive():
+    from auto11.unattend import _bloat_removal_script
+
+    script = _bloat_removal_script()
+    assert "Removing OneDrive (desktop client)" in script
+    assert "OneDriveSetup.exe" in script
+    assert "Unregister-ScheduledTask" in script
+    # The special marker must not leak into the Appx package list; the sync
+    # Appx component is swept instead.
+    import re
+
+    match = re.search(r"\$packages = @\((.*?)\)", script, re.S)
+    ids = re.findall(r"'([^']+)'", match.group(1))
+    assert "Microsoft.OneDriveSync" in ids
+    assert "OneDrive" not in ids
+    assert "]]" + ">" not in script
+
+
+def test_script_without_onedrive_has_no_onedrive_section():
+    from auto11.unattend import _bloat_removal_script
+
+    selection = tuple(i for i in DEFAULT_SELECTION if i != "OneDrive")
+    packages, capabilities, features = split_selection(selection)
+    script = _bloat_removal_script(packages, capabilities, features)
+    assert "Removing OneDrive" not in script
+    assert "Microsoft.OneDriveSync" not in script
+
+
+def test_unattend_xml_default_includes_onedrive_removal():
+    xml = build_unattend_xml(UnattendOptions())
+    assert "Removing OneDrive (desktop client)" in xml
+    assert "Microsoft.OneDriveSync" in xml
 
 
 def test_groups_cover_every_entry():

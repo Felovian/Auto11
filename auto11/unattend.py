@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
-from .windows_apps import split_selection
+from .windows_apps import ONEDRIVE_APPX_ID, ONEDRIVE_ID, split_selection
 
 PRO = "31bf3856ad364e35"
 WCM = "http://schemas.microsoft.com/WMIConfig/2002/State"
@@ -176,18 +176,108 @@ def _ps_list(items: tuple[str, ...], indent: str = "    ") -> str:
     return "\n".join(f"{indent}'{item}'" for item in items)
 
 
+def _onedrive_removal_block() -> str:
+    """PowerShell for OneDrive, which is not a plain Appx package.
+
+    Mirrors UnattendedWinstall's OneDriveRemoval.ps1: uninstall via the
+    registry UninstallString (HKLM system-wide install, HKCU per-user
+    install), fall back to the OneDriveSetup.exe /uninstall entry points,
+    then clean up registry keys, AppData, shortcuts, scheduled tasks and
+    system files. User files in %USERPROFILE%\\OneDrive are preserved.
+    """
+    return r"""Write-Log 'Removing OneDrive (desktop client)...'
+Stop-Process -Name 'OneDrive' -Force -ErrorAction SilentlyContinue
+$oneDriveUninstallKeys = @(
+    'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe',
+    'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe'
+)
+foreach ($oneDriveKey in $oneDriveUninstallKeys) {
+    $oneDriveQuery = reg.exe query $oneDriveKey /v UninstallString 2>$null
+    if ($LASTEXITCODE -eq 0 -and $oneDriveQuery) {
+        $oneDriveLine = $oneDriveQuery | Where-Object { $_ -match 'UninstallString' } | Select-Object -First 1
+        if ($oneDriveLine -match 'REG_SZ\s+(.+)') {
+            $oneDriveCommand = $matches[1].Trim()
+            Write-Log "OneDrive uninstaller: $oneDriveCommand"
+            if ($oneDriveCommand -match '^"([^"]+)"(.*)') {
+                Start-Process -FilePath $matches[1] -ArgumentList $matches[2].Trim() -WindowStyle Hidden -Wait | Out-Null
+            } else {
+                cmd.exe /c $oneDriveCommand 2>&1 | Out-Null
+            }
+            Stop-Process -Name 'OneDrive' -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+foreach ($oneDriveSetup in @(
+    "$env:SystemRoot\System32\OneDriveSetup.exe",
+    "$env:SystemRoot\SysWOW64\OneDriveSetup.exe",
+    "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDriveSetup.exe"
+)) {
+    if (Test-Path $oneDriveSetup) {
+        Write-Log "Running OneDrive uninstaller: $oneDriveSetup /uninstall"
+        Start-Process -FilePath $oneDriveSetup -ArgumentList '/uninstall' -WindowStyle Hidden -Wait | Out-Null
+    }
+}
+Stop-Process -Name 'OneDrive' -Force -ErrorAction SilentlyContinue
+foreach ($oneDriveRegKey in @(
+    'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe',
+    'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe',
+    'HKLM\SOFTWARE\Microsoft\OneDrive',
+    'HKLM\SOFTWARE\WOW6432Node\Microsoft\OneDrive',
+    'HKCU\SOFTWARE\Microsoft\OneDrive'
+)) {
+    reg.exe delete $oneDriveRegKey /f 2>&1 | Out-Null
+}
+foreach ($oneDrivePath in @(
+    "$env:LOCALAPPDATA\Microsoft\OneDrive",
+    "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\OneDrive.lnk",
+    'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\OneDrive.lnk',
+    'C:\Windows\System32\OneDriveSetup.exe',
+    'C:\Windows\SysWOW64\OneDriveSetup.exe',
+    'C:\Program Files\Microsoft OneDrive',
+    'C:\ProgramData\Microsoft OneDrive'
+)) {
+    if (Test-Path $oneDrivePath) {
+        Remove-Item $oneDrivePath -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Log "Removed: $oneDrivePath"
+    }
+}
+Get-ScheduledTask -TaskName 'OneDrive*' -ErrorAction SilentlyContinue |
+    Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
+Write-Log 'OneDrive removal finished.'
+"""
+
+
 def _bloat_removal_script(
-    packages: tuple[str, ...] = BLOAT_PACKAGES,
-    capabilities: tuple[str, ...] = BLOAT_CAPABILITIES,
-    features: tuple[str, ...] = BLOAT_FEATURES,
+    packages: tuple[str, ...] | None = None,
+    capabilities: tuple[str, ...] | None = None,
+    features: tuple[str, ...] | None = None,
 ) -> str:
+    if packages is None or capabilities is None or features is None:
+        default_pkgs, default_caps, default_feats = split_selection(None)
+        if packages is None:
+            packages = default_pkgs
+        if capabilities is None:
+            capabilities = default_caps
+        if features is None:
+            features = default_feats
     """PowerShell that removes the Winhance-style default bloat list.
 
     Idempotent and non-fatal: every step continues past errors and logs to
     C:\\ProgramData\\Auto11\\Logs\\BloatRemoval.log so problems can be
     diagnosed from the installed machine. Runs as SYSTEM during specialize
     and again at first logon (catches apps the Store installs later).
+
+    ``packages`` may contain the special "OneDrive" id, which is not an Appx
+    package — it triggers the dedicated OneDrive uninstaller section and adds
+    the OneDriveSync Appx package to the sweep.
     """
+    onedrive_selected = ONEDRIVE_ID in packages
+    appx_packages = tuple(p for p in packages if p != ONEDRIVE_ID)
+    if onedrive_selected:
+        appx_packages = appx_packages + (ONEDRIVE_APPX_ID,)
+    onedrive_block = _onedrive_removal_block() if onedrive_selected else ""
+    if onedrive_block:
+        onedrive_block = "\n" + onedrive_block.rstrip() + "\n"
     return f"""$ErrorActionPreference = 'SilentlyContinue'
 
 $LogDir = 'C:\\ProgramData\\Auto11\\Logs'
@@ -202,7 +292,7 @@ function Write-Log([string]$Message) {{
 Write-Log '=== Auto11 bloat removal (Winhance-style default list) ==='
 
 $packages = @(
-{_ps_list(packages)}
+{_ps_list(appx_packages)}
 )
 
 Write-Log 'Removing provisioned packages...'
@@ -250,6 +340,7 @@ foreach ($feature in $features) {{
     }}
 }}
 
+{onedrive_block}
 Write-Log 'Bloat removal finished.'
 """
 

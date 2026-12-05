@@ -115,8 +115,10 @@ same proven mechanism [UnattendedWinstall](https://github.com/memstechtips/Unatt
 uses — which removes the selected bloat while Windows is finishing setup, and runs once
 more at first logon to catch apps the Store re-installs.
 
-By default it removes the full Winhance-style list: 44 Appx packages, the WordPad /
-Quick Assist / Steps Recorder / PowerShell ISE / legacy Paint capabilities, and Recall.
+By default it removes the full Winhance-style list: 44 Appx packages plus **OneDrive**
+(dedicated uninstaller + cleanup, like Winhance/UnattendedWinstall's OneDriveRemoval —
+your files in `%USERPROFILE%\OneDrive` are preserved), the WordPad / Quick Assist /
+Steps Recorder / PowerShell ISE / legacy Paint capabilities, and Recall.
 Click **Choose…** next to the switch to hand-pick exactly which built-in Windows apps,
 legacy capabilities and optional features get removed — the same searchable checkbox
 layout as Winhance's "Windows Apps & Features" section, pre-checked with the defaults.
