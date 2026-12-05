@@ -52,10 +52,10 @@ def test_find_boot_image_missing(tmp_path):
     assert find_boot_image(str(tmp_path), "boot", "etfsboot.com") is None
 
 
-def test_required_free_space_is_twice_the_iso_plus_1gb(tmp_path):
+def test_required_free_space_is_iso_plus_2gb(tmp_path):
     iso = tmp_path / "in.iso"
     iso.write_bytes(b"x" * 100)
-    assert required_free_bytes(str(iso)) == 200 + 1024**3
+    assert required_free_bytes(str(iso)) == 100 + 2 * 1024**3
 
 
 def test_build_rejects_unsupported_platform(monkeypatch):
@@ -65,3 +65,40 @@ def test_build_rejects_unsupported_platform(monkeypatch):
     options = IsoBuildOptions(iso_path="a", destination="b", unattend_xml="c")
     with pytest.raises(PlatformError):
         iso_build.build(options, lambda message: None, lambda done, total: None)
+
+
+def test_stage_overlay_symlinks_everything_except_wim_and_unattend(tmp_path):
+    from auto11 import iso_build_linux
+
+    iso_mount = tmp_path / "iso"
+    iso_mount.mkdir()
+    (iso_mount / "boot").mkdir()
+    (iso_mount / "boot" / "etfsboot.com").write_bytes(b"b" * 128)
+    (iso_mount / "setup.exe").write_bytes(b"s" * 64)
+    sources = iso_mount / "sources"
+    sources.mkdir()
+    (sources / "boot.wim").write_bytes(b"w" * 32)
+    (sources / "install.wim").write_bytes(b"i" * 64)
+    (iso_mount / "autounattend.xml").write_text("<x/>", encoding="utf-8")
+
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    (staging / "sources").mkdir()
+    iso_build_linux.stage_overlay(str(iso_mount), str(staging), lambda m: None)
+
+    # Real files: symlinked into staging (top-level dirs wholesale, sources
+    # per-file so install.wim can be skipped)
+    assert (staging / "setup.exe").is_symlink()
+    assert (staging / "boot").is_symlink()
+    assert (staging / "sources" / "boot.wim").is_symlink()
+    # Excluded from staging
+    assert not (staging / "autounattend.xml").exists()
+    assert not (staging / "sources" / "install.wim").exists()
+
+    # Boot images are found in the mounted ISO (symlinks are not walked).
+    from auto11.iso_build import find_boot_image
+
+    bios = find_boot_image(str(iso_mount), "boot", "etfsboot.com")
+    efi = find_boot_image(str(iso_mount), "efi", "efisys.bin")
+    assert bios == "boot/etfsboot.com"
+    assert efi is None  # our fake tree has no efi dir

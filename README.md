@@ -99,8 +99,9 @@ chunks when needed, `autounattend.xml` at the root), repacked into a bootable IS
 El Torito entries for both BIOS and UEFI.
 
 - No USB stick needed — useful for VMs, burning to DVD, or flashing later with Rufus/Ventoy
-- Needs roughly **18 GB of free disk space** in `~/Downloads` (staging copy + result) and
-  takes a few minutes
+- Needs roughly **ISO size + 2 GB of free disk space** in `~/Downloads` (~10 GB for the
+  ~8.4 GB Windows ISO) and takes a few minutes — the staging step symlinks the unchanged
+  files instead of copying them
 - Requires `xorriso` and `wimlib` on the host (Linux only for now)
 - Windows setup treats it exactly like the original ISO, but unattended
 

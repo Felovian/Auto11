@@ -42,10 +42,11 @@ def xorriso_argv(
     efi_image: str,
 ) -> list[str]:
     """Arguments for xorriso's mkisofs emulation; boot image paths are relative
-    to the source tree root (staging_dir)."""
+    to the source tree root (staging_dir). -f makes xorriso follow the
+    symlinks used by the disk-friendly staging overlay."""
     return [
         "xorriso", "-as", "mkisofs",
-        "-r", "-J", "-joliet-long", "-l", "-iso-level", "3", "-no-emul-toc",
+        "-r", "-J", "-joliet-long", "-l", "-iso-level", "3", "-no-emul-toc", "-f",
         "-b", bios_image, "-no-emul-boot", "-boot-load-size", "8",
         "-eltorito-alt-boot", "-e", efi_image, "-no-emul-boot",
         "-V", volume_label,
@@ -100,8 +101,13 @@ def resolve_owner() -> tuple[int, int]:
 
 
 def required_free_bytes(iso_path: str) -> int:
-    """Staging copy + final ISO, on top of the source ISO itself."""
-    return os.path.getsize(iso_path) * 2 + 1024**3
+    """Space needed on top of the source ISO itself.
+
+    The staging overlay holds symlinks instead of file copies; the real disk
+    consumers are the split .swm chunks and the resulting ISO, which together
+    are roughly the ISO size. Add a margin for filesystem overhead.
+    """
+    return os.path.getsize(iso_path) + 2 * 1024**3
 
 
 def ensure_free_space(destination: str, iso_path: str) -> None:

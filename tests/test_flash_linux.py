@@ -132,11 +132,14 @@ def test_generate_iso_script_contains_pipeline():
     assert "-eltorito-alt-boot" in script
     assert "-iname efisys.bin" in script
     assert "wimlib-imagex split" in script
-    assert "--exclude='./sources/install.wim'" in script
+    assert "ln -s \"$SRC_ENTRY\"" in script
+    assert "-no-emul-toc -f" in script
+    assert 'find "$ISO_MNT" -iname etfsboot.com' in script
+    assert "NEEDED=$((ISO_SIZE + 2147483648))" in script
     assert "df -B1 --output=avail" in script
     assert "<local-user>alice</local-user>" in script
     assert 'chown "$UID_:$GID_"' in script
-    assert "PROGRESS 520 1000" in script
+    assert "PROGRESS 620 1000" in script
     assert "start_progress" in script
     assert "stop_progress" in script
     assert flatpak_support.HEREDOC_MARKER in script

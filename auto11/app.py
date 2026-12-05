@@ -377,8 +377,8 @@ class Auto11App(ctk.CTk):
                     messagebox.showerror(
                         APP_TITLE,
                         f"Not enough free space in {os.path.dirname(destination)}:\n\n"
-                        f"Need ~{needed / GB:.0f} GB (a full staging copy plus the resulting "
-                        f"ISO), but only {free / GB:.0f} GB is free.\n\n"
+                        f"Need ~{needed / GB:.0f} GB (the split install image plus the "
+                        f"resulting ISO), but only {free / GB:.0f} GB is free.\n\n"
                         "Free up space on that disk and try again. Deleting the downloaded "
                         f"source ISO ({iso_path}) does not help — the build needs it as input; "
                         "remove other large files instead.",

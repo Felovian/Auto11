@@ -273,7 +273,7 @@ VOL="AUTO11_WIN11"
 UID_="{uid}"
 GID_="{gid}"
 
-for tool in mount umount tar stat du xorriso wimlib-imagex; do
+for tool in mount umount stat du ln xorriso wimlib-imagex; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "ERROR: required tool '$tool' not found on the host (Arch/CachyOS: sudo pacman -S xorriso wimlib)"
     exit 3
@@ -289,7 +289,7 @@ DEST_DIR="$(dirname "$DEST")"
 mkdir -p "$DEST_DIR"
 AVAIL=$(df -B1 --output=avail "$DEST_DIR" | tail -1)
 ISO_SIZE=$(stat -c %s "$ISO")
-NEEDED=$((ISO_SIZE * 2 + 1073741824))
+NEEDED=$((ISO_SIZE + 2147483648))
 if [ "$AVAIL" -lt "$NEEDED" ]; then
   echo "ERROR: not enough free space in $DEST_DIR: need ~$((NEEDED / 1024 / 1024 / 1024)) GB, have $((AVAIL / 1024 / 1024 / 1024)) GB"
   exit 5
@@ -343,23 +343,34 @@ trap 'stop_progress; umount "$ISO_MNT" 2>/dev/null || true; rmdir "$ISO_MNT" 2>/
 echo "Mounting source ISO..."
 mount -o loop,ro "$ISO" "$ISO_MNT"
 
-# Expected staging bytes: everything except the install image, plus the
-# install image (copied or split). Maps du growth onto 10%..50%.
-CONTENT=$(du -sb --exclude='install.wim' --exclude='install.esd' --exclude='autounattend.xml' "$ISO_MNT" | cut -f1)
+# Disk-friendly staging: symlink everything except the install image, so the
+# only real data written before xorriso runs is the split .swm chunks. This
+# roughly halves the peak disk usage compared to a full staging copy.
 WIM_SIZE=0
 if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.wim"); fi
 if [ -f "$ISO_MNT/sources/install.esd" ]; then WIM_SIZE=$(stat -c %s "$ISO_MNT/sources/install.esd"); fi
-EXPECT=$((CONTENT + WIM_SIZE))
-start_progress 100 500 "$STAGING" "$EXPECT"
-
-echo "Copying modified image contents..."
-tar -C "$ISO_MNT" \\
-    --exclude='./sources/install.wim' \\
-    --exclude='./sources/install.esd' \\
-    --exclude='./autounattend.xml' \\
-    -cf - . | tar -C "$STAGING" --no-same-owner -xf -
 
 mkdir -p "$STAGING/sources"
+echo "Linking unchanged files from the source ISO (no copies)..."
+shopt -s nullglob
+for ENTRY in "$ISO_MNT"/* "$ISO_MNT"/.[!.]*; do
+  NAME=$(basename "$ENTRY")
+  if [ "$NAME" = "autounattend.xml" ]; then continue; fi
+  if [ "$NAME" = "sources" ] && [ -d "$ENTRY" ]; then
+    for SRC_ENTRY in "$ISO_MNT"/sources/*; do
+      SRC_NAME=$(basename "$SRC_ENTRY")
+      case "$SRC_NAME" in install.wim|install.esd) continue ;; esac
+      ln -s "$SRC_ENTRY" "$STAGING/sources/$SRC_NAME"
+    done
+  else
+    ln -s "$ENTRY" "$STAGING/$NAME"
+  fi
+done
+shopt -u nullglob
+
+# The install image is the bulk of the work; du growth of the staging tree
+# (the .swm chunks) maps onto 10%..60%.
+start_progress 100 600 "$STAGING" "$WIM_SIZE"
 WIM=""
 if [ -f "$ISO_MNT/sources/install.wim" ]; then WIM="$ISO_MNT/sources/install.wim"; fi
 if [ -f "$ISO_MNT/sources/install.esd" ]; then WIM="$ISO_MNT/sources/install.esd"; fi
@@ -375,29 +386,29 @@ if [ -n "$WIM" ]; then
   fi
 fi
 stop_progress
-echo "PROGRESS 520 1000"
-
-umount "$ISO_MNT"
+echo "PROGRESS 620 1000"
 
 cat > "$STAGING/autounattend.xml" <<'{HEREDOC_MARKER}'
 {unattend}
 {HEREDOC_MARKER}
 echo "Wrote $STAGING/autounattend.xml"
-echo "PROGRESS 550 1000"
+echo "PROGRESS 650 1000"
 
-BIOS_IMG="$(find "$STAGING" -iname etfsboot.com -print -quit)"
-EFI_IMG="$(find "$STAGING" -iname efisys.bin -print -quit)"
+# Boot images live in the mounted ISO; the staging tree only has symlinks.
+BIOS_IMG="$(find "$ISO_MNT" -iname etfsboot.com -print -quit)"
+EFI_IMG="$(find "$ISO_MNT" -iname efisys.bin -print -quit)"
 if [ -z "$BIOS_IMG" ] || [ -z "$EFI_IMG" ]; then
   echo "ERROR: boot images (etfsboot.com / efisys.bin) not found in the source ISO"
   exit 6
 fi
-BIOS_REL="${{BIOS_IMG#"$STAGING"/}}"
-EFI_REL="${{EFI_IMG#"$STAGING"/}}"
+BIOS_REL="${{BIOS_IMG#"$ISO_MNT"/}}"
+EFI_REL="${{EFI_IMG#"$ISO_MNT"/}}"
 
 echo "Creating bootable ISO with xorriso (this can take a while)..."
-# The destination file grows as xorriso writes; poll it across 60%..95%.
-start_progress_file 600 950 "$DEST" "$ISO_SIZE"
-xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -no-emul-toc \\
+# xorriso follows the staging symlinks (-f) while the ISO stays mounted.
+# The destination file grows as xorriso writes; poll it across 65%..95%.
+start_progress_file 650 950 "$DEST" "$ISO_SIZE"
+xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -no-emul-toc -f \\
   -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
   -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
   -V "$VOL" -o "$DEST" "$STAGING"
