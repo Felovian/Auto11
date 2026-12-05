@@ -174,15 +174,54 @@ class Auto11App(ctk.CTk):
         frame = ctk.CTkFrame(self, corner_radius=8)
         frame.pack(fill="both", expand=True, padx=16, pady=(10, 0))
 
-        self._progress = ctk.CTkProgressBar(frame)
-        self._progress.pack(fill="x", padx=12, pady=(10, 4))
+        progress_row = ctk.CTkFrame(frame, fg_color="transparent")
+        progress_row.pack(fill="x", padx=12, pady=(10, 4))
+        self._progress = ctk.CTkProgressBar(progress_row)
+        self._progress.pack(side="left", fill="x", expand=True)
         self._progress.set(0)
+
+        self._details_switch = ctk.CTkSwitch(
+            progress_row, text="Details", command=self._toggle_details, width=90
+        )
+        self._details_switch.pack(side="right", padx=(10, 0))
+        self._copy_log_button = ctk.CTkButton(
+            progress_row, text="Copy log", width=80, height=24,
+            command=self._copy_log,
+        )
+        self._copy_log_button.pack(side="right", padx=(0, 10))
 
         self._status = ctk.CTkLabel(frame, text="Ready.", anchor="w")
         self._status.pack(fill="x", padx=12)
 
-        self._log = ctk.CTkTextbox(frame, height=140, state="disabled")
-        self._log.pack(fill="both", expand=True, padx=12, pady=(6, 10))
+        self._log = ctk.CTkTextbox(frame, height=180, state="disabled")
+        # Hidden until "Details" is switched on; everything is still logged
+        # in the background so "Copy log" always has the full history.
+        self._last_logged_progress = 0.0
+
+    def _toggle_details(self) -> None:
+        if self._details_switch.get():
+            self._log.pack(fill="both", expand=True, padx=12, pady=(6, 10))
+        else:
+            self._log.pack_forget()
+
+    def _append_log(self, message: str) -> None:
+        self._log.configure(state="normal")
+        self._log.insert("end", message + "\n")
+        self._log.see("end")
+        self._log.configure(state="disabled")
+
+    def _copy_log(self) -> None:
+        text = self._log.get("1.0", "end").strip()
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.update()
+        self._status.configure(
+            text="Log copied to clipboard \u2014 paste it in the chat for debugging."
+        )
+        messagebox.showinfo(
+            APP_TITLE,
+            f"Copied {len(text.splitlines())} log lines to the clipboard.",
+        )
 
         self._logo_images = {}
         for mode in ("dark", "light"):
@@ -206,15 +245,18 @@ class Auto11App(ctk.CTk):
             while True:
                 kind, payload = self._events.get_nowait()
                 if kind == "log":
-                    self._log.configure(state="normal")
-                    self._log.insert("end", payload + "\n")
-                    self._log.see("end")
-                    self._log.configure(state="disabled")
+                    self._append_log(payload)
                 elif kind == "status":
                     self._status.configure(text=payload)
                 elif kind == "progress":
                     done, total = payload
-                    self._progress.set(1.0 if not total else done / total)
+                    fraction = 1.0 if not total else done / total
+                    self._progress.set(fraction)
+                    # Log milestones at every 10% so the details view shows
+                    # where a long operation is (or was) when something fails.
+                    if fraction - self._last_logged_progress >= 0.1 or fraction >= 1.0:
+                        self._last_logged_progress = fraction
+                        self._append_log(f"[progress] {fraction:.0%}")
                 elif kind == "languages":
                     self._languages_done(payload)
                 elif kind == "done":
@@ -231,6 +273,12 @@ class Auto11App(ctk.CTk):
                     self._set_busy(False)
                     self._progress.set(0)
                     self._set_status(f"Error: {payload}")
+                    # Reveal the details log so the error context is visible
+                    # and easy to copy for debugging.
+                    if not self._details_switch.get():
+                        self._details_switch.select()
+                        self._toggle_details()
+                    self._append_log(f"[error] {payload}")
                     messagebox.showerror(APP_TITLE, payload)
         except queue.Empty:
             pass
@@ -339,6 +387,7 @@ class Auto11App(ctk.CTk):
 
         self._set_busy(True)
         self._progress.set(0)
+        self._last_logged_progress = 0.0
         self._set_status("Working...")
         threading.Thread(
             target=self._flash_worker,
@@ -403,6 +452,7 @@ class Auto11App(ctk.CTk):
 
         self._set_busy(True)
         self._progress.set(0)
+        self._last_logged_progress = 0.0
         self._set_status("Working...")
         threading.Thread(target=self._iso_worker, args=(options,), daemon=True).start()
 

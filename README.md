@@ -163,6 +163,9 @@ com.felovian.Auto11.yml     Flatpak manifest (pinned, offline build)
 
 - Live progress: the status line shows a percentage during downloads, USB flashing and ISO
   building (file-copy bytes, `wimlib` split growth and `xorriso` output are all tracked).
+- **Details** toggle (next to the progress bar) reveals a full live log of every command and
+  milestone; **Copy log** puts it on the clipboard for bug reports, and it opens automatically
+  whenever an error occurs.
 - ISO download links from Microsoft expire after ~24 hours; Auto11 always resolves a fresh link.
 - If you flash an Auto11-built ISO with **Rufus** instead, leave every checkbox in
   "Customize Your Windows Experience" unticked — Rufus would write its own `autounattend.xml`
