@@ -135,6 +135,8 @@ def test_generate_iso_script_contains_pipeline():
     assert "ln -s \"$SRC_ENTRY\"" in script
     assert "-iso-level 3 -f" in script
     assert "-no-emul-toc" not in script
+    # No -l: CDBOOT searches for \BOOTMGR case-sensitively in plain ISO9660.
+    assert "-joliet-long -l" not in script
     assert 'find "$ISO_MNT" -iname etfsboot.com' in script
     assert "NEEDED=$((ISO_SIZE + 2147483648))" in script
     assert "df -B1 --output=avail" in script

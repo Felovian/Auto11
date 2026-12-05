@@ -422,7 +422,7 @@ echo "Creating bootable ISO with xorriso (this can take a while)..."
 # xorriso follows the staging symlinks (-f) while the ISO stays mounted.
 # The destination file grows as xorriso writes; poll it across 65%..95%.
 start_progress_file 650 950 "$DEST" "$ISO_SIZE"
-xorriso -as mkisofs -r -J -joliet-long -l -iso-level 3 -f \\
+xorriso -as mkisofs -r -J -joliet-long -iso-level 3 -f \\
   -b "$BIOS_REL" -no-emul-boot -boot-load-size 8 \\
   -eltorito-alt-boot -e "$EFI_REL" -no-emul-boot \\
   -V "$VOL" -o "$DEST" "$STAGING"

@@ -29,6 +29,10 @@ def test_xorriso_argv_builds_eltorito_bios_and_uefi_command():
     # single-dash -no-emul-toc is not a valid xorrisofs option (xorriso 1.5.8).
     assert "-f" in argv
     assert "-no-emul-toc" not in argv
+    # No -l: the BIOS boot code (etfsboot/CDBOOT) looks for \BOOTMGR
+    # case-sensitively in the plain ISO9660 namespace, so names must be
+    # uppercase there. Rock Ridge and Joliet keep the exact names.
+    assert "-l" not in argv
     assert argv[-1] == "/tmp/staging"
 
 
