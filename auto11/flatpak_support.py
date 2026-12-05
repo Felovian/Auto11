@@ -443,4 +443,14 @@ def run_iso_script(
     log: "LogCallback",
     progress: ProgressCallback | None = None,
 ) -> None:
+    # The host script runs as root; without an explicit owner the resulting
+    # ISO would belong to root instead of the user who clicked the button.
+    if options.owner_uid is None or options.owner_gid is None:
+        from .iso_build import resolve_owner
+
+        uid, gid = resolve_owner()
+        if options.owner_uid is None:
+            options.owner_uid = uid
+        if options.owner_gid is None:
+            options.owner_gid = gid
     _run_script(generate_iso_script(options), "iso", log, progress)

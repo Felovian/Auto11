@@ -260,3 +260,23 @@ def test_xorriso_progress_streaming(monkeypatch):
     # 10% -> 0.68, 50% -> 0.80, 100% -> 0.95
     assert percents == [0.68, 0.80, 0.95]
     assert ("log", "  xorriso: done") in calls
+
+
+def test_run_iso_script_fills_in_owner(monkeypatch):
+    from auto11.iso_build import IsoBuildOptions
+
+    captured = {}
+
+    def fake_run_script(script, name, log, progress=None):
+        captured["script"] = script
+
+    monkeypatch.setattr(flatpak_support, "_run_script", fake_run_script)
+    monkeypatch.setattr("auto11.iso_build.resolve_owner", lambda: (1234, 1234))
+
+    options = IsoBuildOptions(iso_path="/tmp/in.iso", destination="/tmp/out.iso", unattend_xml="<x/>")
+    flatpak_support.run_iso_script(options, lambda m: None)
+
+    assert options.owner_uid == 1234
+    assert options.owner_gid == 1234
+    assert 'UID_="1234"' in captured["script"]
+    assert 'GID_="1234"' in captured["script"]

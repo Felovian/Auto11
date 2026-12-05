@@ -268,7 +268,13 @@ class Auto11App(ctk.CTk):
                     self._set_busy(False)
                     self._progress.set(1.0)
                     self._status.configure(text="Modified ISO created.")
-                    messagebox.showinfo(APP_TITLE, f"Modified ISO created:\n{payload}")
+                    messagebox.showinfo(
+                        APP_TITLE,
+                        "Modified ISO created:\n"
+                        f"{payload}\n\n"
+                        "It is in your Downloads folder "
+                        "(~/Downloads/Win11_auto11_modified.iso).",
+                    )
                 elif kind == "error":
                     self._set_busy(False)
                     self._progress.set(0)
